@@ -11,6 +11,7 @@ use App\Http\Controllers\HolidayController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\DesignationController;
 use App\Http\Controllers\BatchController;
+use App\Http\Controllers\CampusAttendanceController;
 use App\Http\Controllers\SubjectController;
 use App\Http\Controllers\RosterAssignmentController;
 use App\Http\Controllers\RoutineImportController;
@@ -46,6 +47,10 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('role:admin,superadmin')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('dashboard/campus-attendance/settings', [CampusAttendanceController::class, 'settings'])->name('campus-attendance.settings');
+    Route::put('dashboard/campus-attendance/settings', [CampusAttendanceController::class, 'updateSettings'])->name('campus-attendance.settings.update');
+    Route::get('dashboard/reports/campus-attendance', [CampusAttendanceController::class, 'report'])->name('campus-attendance.report');
+    Route::put('dashboard/reports/campus-attendance/{personId}/approval', [CampusAttendanceController::class, 'saveApproval'])->name('campus-attendance.approval');
     Route::get('/dashboard/attendance-settings', [AttendanceSettingController::class, 'edit'])->name('attendance-settings.edit');
     Route::put('/dashboard/attendance-settings', [AttendanceSettingController::class, 'update'])->name('attendance-settings.update');
     Route::resource('dashboard/devices', DeviceController::class)->except('show');
