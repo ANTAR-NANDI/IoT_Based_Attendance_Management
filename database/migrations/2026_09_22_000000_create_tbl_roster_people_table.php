@@ -14,7 +14,7 @@ return new class extends Migration
             $table->unsignedBigInteger('SourceTeacherID')->nullable()->unique();
             $table->string('EmployeeCode', 50)->nullable()->unique();
             $table->string('PersonName', 150);
-            $table->string('RoleName', 50); // Teacher, Security, Technician, Electrician, Other
+            $table->string('RoleName', 150); // Teacher, Security, Technician, Electrician, Other
             $table->string('DepartmentName', 100)->nullable();
             $table->string('ZKUserID', 50)->nullable()->unique();
             $table->boolean('Status')->default(true);
