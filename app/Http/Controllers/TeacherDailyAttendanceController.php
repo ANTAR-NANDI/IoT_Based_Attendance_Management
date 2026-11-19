@@ -81,7 +81,9 @@ class TeacherDailyAttendanceController extends Controller
                 'LateMinutes' => $effectiveFirst && $effectiveFirst->greaterThan($deadline) ? $deadline->diffInMinutes($effectiveFirst) : null,
                 'WorkingMinutes' => $effectiveFirst && $effectiveLast ? $effectiveFirst->diffInMinutes($effectiveLast) : null,
                 'Status' => $status,
-                'AttendanceStatus' => $effectiveFirst ? 'Present' : 'Absent',
+                'AttendanceStatus' => !$effectiveFirst
+                    ? 'Absent'
+                    : ($effectiveFirst->lessThanOrEqualTo($deadline) ? 'Present' : 'Late'),
                 'Correction' => $correction,
             ];
         });
