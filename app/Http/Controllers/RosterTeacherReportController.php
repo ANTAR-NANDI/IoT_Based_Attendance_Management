@@ -25,8 +25,15 @@ class RosterTeacherReportController extends RosterReportController
             ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()))
             : collect();
         $matrix = $this->scheduleMatrix($rows);
+        $counted = $rows->where('Status', '!=', 'Holiday');
+        $summary = [
+            'Assigned' => $counted->whereIn('AssignmentType', ['Class Duty', 'Makeup Class', 'Rescheduled Class'])->count(),
+            'Taken' => $counted->whereIn('Status', ['Present', 'No Punch-out'])->count(),
+            'Missed' => $counted->whereIn('Status', ['Absent', 'Late - Absent'])->count(),
+            'Makeup' => $counted->where('AssignmentType', 'Makeup Class')->count(),
+        ];
 
-        return view('roster.reports.teacher', compact('fromDate', 'toDate', 'people', 'personIds', 'selectedPeople', 'rows', 'matrix'));
+        return view('roster.reports.teacher', compact('fromDate', 'toDate', 'people', 'personIds', 'selectedPeople', 'rows', 'matrix', 'summary'));
     }
 
     public function exportPdf(Request $request)

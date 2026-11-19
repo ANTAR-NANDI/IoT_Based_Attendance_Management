@@ -1,0 +1,233 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class FacultyImportController extends Controller
+{
+    public function create()
+    {
+        return view('roster.people.import');
+    }
+
+    public function template()
+    {
+        $departments = DB::table('tblDepartment')->where('Status', 1)->orderBy('DepartmentName')->get(['DepartmentID', 'DepartmentName']);
+        $designations = DB::table('tblDesignation')->where('Status', 1)->orderBy('DesignationName')->get(['DesignationID', 'DesignationName']);
+        $path = tempnam(storage_path('app'), 'faculty-import-');
+
+        if ($path === false) throw new \RuntimeException('The Excel template could not be prepared.');
+
+        try {
+            $this->createWorkbook($path, $departments->all(), $designations->all());
+            return response()->download($path, 'faculty-import-template.xlsx', [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+            ])->deleteFileAfterSend(true);
+        } catch (\Throwable $exception) {
+            if (file_exists($path)) unlink($path);
+            throw $exception;
+        }
+    }
+
+    public function store(Request $request)
+    {
+        $request->validate(['faculty_file' => ['required', 'file', 'mimes:xlsx,csv', 'max:5120']]);
+
+        try {
+            $rows = $this->readRows($request->file('faculty_file')->getPathname(), $request->file('faculty_file')->getClientOriginalExtension());
+            $faculties = $this->resolveRows($rows);
+        } catch (\RuntimeException $exception) {
+            return back()->withErrors(['faculty_file' => $exception->getMessage()]);
+        }
+
+        DB::transaction(function () use ($faculties) {
+            foreach ($faculties as $faculty) {
+                DB::table('tblRosterPerson')->insert($faculty + ['created_at' => now(), 'updated_at' => now()]);
+            }
+        });
+
+        return redirect()->route('roster.people.index')->with('success', count($faculties).' faculty member(s) imported successfully.');
+    }
+
+    private function resolveRows(array $rows): array
+    {
+        if (!$rows) throw new \RuntimeException('The uploaded file has no rows.');
+        $headers = array_map(fn ($value) => strtolower(trim(str_replace('*', '', (string) $value))), $rows[0] ?? []);
+        $required = ['faculty name', 'department', 'designation'];
+        if (array_diff($required, $headers)) {
+            throw new \RuntimeException('Use the downloaded template. Required columns are Faculty Name, Department and Designation.');
+        }
+
+        $departments = DB::table('tblDepartment')->where('Status', 1)->get()->keyBy(fn ($row) => Str::lower(trim($row->DepartmentName)));
+        $designations = DB::table('tblDesignation')->where('Status', 1)->get()->keyBy(fn ($row) => Str::lower(trim($row->DesignationName)));
+        $existingCodes = DB::table('tblRosterPerson')->whereNotNull('EmployeeCode')->pluck('EmployeeCode')->map(fn ($value) => Str::lower(trim($value)))->all();
+        $existingZktIds = DB::table('tblRosterPerson')->whereNotNull('ZKUserID')->pluck('ZKUserID')->map(fn ($value) => Str::lower(trim($value)))->all();
+        $codeSeen = array_flip($existingCodes);
+        $zktSeen = array_flip($existingZktIds);
+        $result = [];
+
+        foreach (array_slice($rows, 1) as $index => $row) {
+            $line = $index + 2;
+            $data = array_combine($headers, array_slice(array_pad($row, count($headers), ''), 0, count($headers)));
+            if (!array_filter($data, fn ($value) => trim((string) $value) !== '')) continue;
+
+            $name = trim((string) ($data['faculty name'] ?? ''));
+            $departmentName = trim((string) ($data['department'] ?? ''));
+            $designationName = trim((string) ($data['designation'] ?? ''));
+            $employeeCode = trim((string) ($data['faculty code'] ?? ''));
+            $shortName = trim((string) ($data['short name'] ?? ''));
+            $zktUserId = trim((string) ($data['zkt user id'] ?? ''));
+            $workMode = trim((string) ($data['schedule mode'] ?? '')) ?: 'Normal';
+            $status = strtolower(trim((string) ($data['status'] ?? ''))) ?: 'active';
+
+            if ($name === '' || $departmentName === '' || $designationName === '') {
+                throw new \RuntimeException("Row {$line}: Faculty Name, Department and Designation are required.");
+            }
+            if (mb_strlen($name) > 150 || mb_strlen($employeeCode) > 50 || mb_strlen($shortName) > 30 || mb_strlen($zktUserId) > 50) {
+                throw new \RuntimeException("Row {$line}: one or more values exceed the supported length.");
+            }
+
+            $department = $departments->get(Str::lower($departmentName));
+            $designation = $designations->get(Str::lower($designationName));
+            if (!$department) throw new \RuntimeException("Row {$line}: department '{$departmentName}' was not found or is inactive.");
+            if (!$designation) throw new \RuntimeException("Row {$line}: designation '{$designationName}' was not found or is inactive.");
+            if (!in_array($workMode, ['Normal', 'Roster', 'Both'], true)) throw new \RuntimeException("Row {$line}: Schedule Mode must be Normal, Roster or Both.");
+            if (!in_array($status, ['active', 'inactive'], true)) throw new \RuntimeException("Row {$line}: Status must be Active or Inactive.");
+
+            if ($employeeCode !== '') {
+                $key = Str::lower($employeeCode);
+                if (isset($codeSeen[$key])) throw new \RuntimeException("Row {$line}: Faculty Code '{$employeeCode}' already exists or is duplicated in this file.");
+                $codeSeen[$key] = true;
+            }
+            if ($zktUserId !== '') {
+                $key = Str::lower($zktUserId);
+                if (isset($zktSeen[$key])) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' already exists or is duplicated in this file.");
+                $zktSeen[$key] = true;
+            }
+
+            $result[] = [
+                'EmployeeCode' => $employeeCode ?: null,
+                'PersonName' => $name,
+                'ShortName' => $shortName ?: null,
+                'DepartmentID' => $department->DepartmentID,
+                'DepartmentName' => $department->DepartmentName,
+                'DesignationID' => $designation->DesignationID,
+                'RoleName' => $designation->DesignationName,
+                'CampusRole' => 'Faculty',
+                'RunsRoster' => $workMode !== 'Normal',
+                'WorkMode' => $workMode,
+                'ZKUserID' => $zktUserId ?: null,
+                'Status' => $status === 'active',
+            ];
+        }
+
+        if (!$result) throw new \RuntimeException('No faculty rows were found below the header row.');
+        return $result;
+    }
+
+    private function createWorkbook(string $path, array $departments, array $designations): void
+    {
+        if (!class_exists(\ZipArchive::class)) throw new \RuntimeException('Excel template downloads need the PHP ZIP extension.');
+        $zip = new \ZipArchive();
+        if ($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) throw new \RuntimeException('The Excel template could not be created.');
+
+        try {
+            $zip->addFromString('[Content_Types].xml', $this->contentTypesXml());
+            $zip->addFromString('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+            $zip->addFromString('xl/workbook.xml', $this->workbookXml(count($departments) + 1, count($designations) + 1));
+            $zip->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+            $zip->addFromString('xl/styles.xml', $this->stylesXml());
+            $zip->addFromString('xl/worksheets/sheet1.xml', $this->importWorksheetXml(max(2, count($departments) + 1), max(2, count($designations) + 1)));
+            $zip->addFromString('xl/worksheets/sheet2.xml', $this->lookupWorksheetXml(['Department ID', 'Department'], $departments, 'DepartmentID', 'DepartmentName'));
+            $zip->addFromString('xl/worksheets/sheet3.xml', $this->lookupWorksheetXml(['Designation ID', 'Designation'], $designations, 'DesignationID', 'DesignationName'));
+        } finally {
+            $zip->close();
+        }
+    }
+
+    private function contentTypesXml(): string
+    {
+        return '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>';
+    }
+
+    private function workbookXml(int $departmentLastRow, int $designationLastRow): string
+    {
+        return '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Faculty Import" sheetId="1" r:id="rId1"/><sheet name="Departments" sheetId="2" r:id="rId2"/><sheet name="Designations" sheetId="3" r:id="rId3"/></sheets><definedNames><definedName name="DepartmentNames">Departments!$B$2:$B$'.$departmentLastRow.'</definedName><definedName name="DesignationNames">Designations!$B$2:$B$'.$designationLastRow.'</definedName></definedNames><calcPr calcId="191029" calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1"/></workbook>';
+    }
+
+    private function stylesXml(): string
+    {
+        return '<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyProtection="1"><protection locked="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+    }
+
+    private function importWorksheetXml(int $departmentLastRow, int $designationLastRow): string
+    {
+        $headers = ['Faculty Name *', 'Faculty Code', 'Short Name', 'ZKT User ID', 'Department *', 'Department ID', 'Designation *', 'Designation ID', 'Schedule Mode', 'Status'];
+        $rows = [$this->xlsxRow(1, $headers, 1)];
+        for ($row = 2; $row <= 501; $row++) {
+            $formulaDepartment = 'IFERROR(INDEX(Departments!$A$2:$A$'.$departmentLastRow.',MATCH(E'.$row.',Departments!$B$2:$B$'.$departmentLastRow.',0)),"")';
+            $formulaDesignation = 'IFERROR(INDEX(Designations!$A$2:$A$'.$designationLastRow.',MATCH(G'.$row.',Designations!$B$2:$B$'.$designationLastRow.',0)),"")';
+            $rows[] = '<row r="'.$row.'"><c r="F'.$row.'" s="2"><f>'.$formulaDepartment.'</f><v/></c><c r="H'.$row.'" s="2"><f>'.$formulaDesignation.'</f><v/></c></row>';
+        }
+        return '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:J501"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><cols><col min="1" max="1" width="28" customWidth="1"/><col min="2" max="4" width="18" customWidth="1"/><col min="5" max="5" width="30" customWidth="1"/><col min="6" max="6" width="15" customWidth="1"/><col min="7" max="7" width="30" customWidth="1"/><col min="8" max="8" width="15" customWidth="1"/><col min="9" max="10" width="18" customWidth="1"/></cols><sheetData>'.implode('', $rows).'</sheetData><autoFilter ref="A1:J501"/><dataValidations count="4"><dataValidation type="list" allowBlank="1" sqref="E2:E501"><formula1>DepartmentNames</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="G2:G501"><formula1>DesignationNames</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="I2:I501"><formula1>"Normal,Roster,Both"</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="J2:J501"><formula1>"Active,Inactive"</formula1></dataValidation></dataValidations><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+    }
+
+    private function lookupWorksheetXml(array $headers, array $records, string $idField, string $nameField): string
+    {
+        $rows = [$this->xlsxRow(1, $headers, 1)];
+        foreach ($records as $index => $record) $rows[] = $this->xlsxRow($index + 2, [(string) $record->{$idField}, (string) $record->{$nameField}], 0);
+        $lastRow = max(1, count($records) + 1);
+        return '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:B'.$lastRow.'"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="42" customWidth="1"/></cols><sheetData>'.implode('', $rows).'</sheetData><autoFilter ref="A1:B'.$lastRow.'"/></worksheet>';
+    }
+
+    private function xlsxRow(int $rowNumber, array $values, int $style): string
+    {
+        $cells = '';
+        foreach ($values as $index => $value) {
+            $column = chr(65 + $index);
+            $escaped = htmlspecialchars((string) $value, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+            $cells .= '<c r="'.$column.$rowNumber.'" s="'.$style.'" t="inlineStr"><is><t>'.$escaped.'</t></is></c>';
+        }
+        return '<row r="'.$rowNumber.'">'.$cells.'</row>';
+    }
+
+    private function readRows(string $path, string $extension): array
+    {
+        if (strtolower($extension) === 'csv') return array_map('str_getcsv', file($path, FILE_IGNORE_NEW_LINES));
+        if (!class_exists(\ZipArchive::class)) throw new \RuntimeException('Excel imports need the PHP ZIP extension. Upload a CSV file instead.');
+        $zip = new \ZipArchive();
+        if ($zip->open($path) !== true) throw new \RuntimeException('The uploaded Excel file could not be read.');
+        $namespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+        $shared = [];
+        if ($xml = $zip->getFromName('xl/sharedStrings.xml')) {
+            $sharedXml = simplexml_load_string($xml);
+            foreach ($sharedXml?->children($namespace)->si ?? [] as $item) $shared[] = $this->xlsxText($item, $namespace);
+        }
+        $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        if (!$sheetXml || !($sheet = simplexml_load_string($sheetXml))) throw new \RuntimeException('The first worksheet in the uploaded Excel file is invalid.');
+        $rows = [];
+        foreach ($sheet->children($namespace)->sheetData->row ?? [] as $sheetRow) {
+            $row = [];
+            foreach ($sheetRow->c ?? [] as $cell) {
+                $attributes = $cell->attributes();
+                $column = preg_replace('/\d+/', '', (string) $attributes['r']);
+                $index = 0; foreach (str_split($column) as $letter) $index = $index * 26 + (ord($letter) - 64);
+                $data = $cell->children($namespace); $type = (string) $attributes['t']; $value = (string) $data->v;
+                $row[$index - 1] = $type === 's' ? ($shared[(int) $value] ?? '') : ($type === 'inlineStr' ? $this->xlsxText($data->is, $namespace) : $value);
+            }
+            $rows[] = $row ? array_values(array_replace(array_fill(0, max(array_keys($row)) + 1, ''), $row)) : [];
+        }
+        return $rows;
+    }
+
+    private function xlsxText(\SimpleXMLElement $node, string $namespace): string
+    {
+        $node->registerXPathNamespace('xlsx', $namespace);
+        return implode('', array_map('strval', $node->xpath('.//xlsx:t') ?: []));
+    }
+}

@@ -53,7 +53,7 @@ class RosterReportController extends Controller
             })->values();
     }
 
-    protected function attendanceRows(string $fromDate, string $toDate, ?callable $filter = null)
+    public function attendanceRows(string $fromDate, string $toDate, ?callable $filter = null)
     {
         $query = DB::table('tblRosterAssignment as ra')
             ->join('tblRosterPerson as p', 'ra.RosterPersonID', '=', 'p.RosterPersonID')
@@ -63,7 +63,8 @@ class RosterReportController extends Controller
             ->leftJoin('tblDepartment as dept', 'ra.DepartmentID', '=', 'dept.DepartmentID')
             ->leftJoin('tblBatch as batch', 'ra.BatchID', '=', 'batch.BatchID')
             ->leftJoin('tblSubject as subject', 'ra.SubjectID', '=', 'subject.SubjectID')
-            ->select('ra.*', 'p.PersonName', 'p.RoleName', 'p.ZKUserID', 'proxy.PersonName as ProxyPersonName', 'proxy.ZKUserID as ProxyZKUserID', 'l.LocationName', 'd.DeviceName', 'dept.DepartmentName as AcademicDepartmentName', 'batch.BatchName', 'batch.Session as AcademicSession', 'batch.Semester as AcademicSemester', 'subject.Code as SubjectCode', 'subject.SubjectName')
+            ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+            ->select('ra.*', 'p.PersonName', 'p.RoleName', 'p.CampusRole', 'p.ZKUserID', 'proxy.PersonName as ProxyPersonName', 'proxy.ZKUserID as ProxyZKUserID', 'l.LocationName', 'd.DeviceName', 'dept.DepartmentName as AcademicDepartmentName', 'batch.BatchName', 'batch.Session as AcademicSession', 'batch.Semester as AcademicSemester', 'subject.Code as SubjectCode', 'subject.SubjectName', 'subject.SubjectSectionID', 'section.SubjectSectionName as SubjectSection')
             ->whereBetween('ra.RosterDate', [$fromDate, $toDate])->where('ra.Status', 'Active');
         if ($filter) $filter($query);
         $assignments = $query->orderBy('ra.RosterDate')->orderBy('ra.StartTime')->get();
@@ -101,11 +102,11 @@ class RosterReportController extends Controller
         $end = Carbon::parse($a->RosterDate.' '.$a->EndTime);
         if ($a->CrossesMidnight || $end->lessThanOrEqualTo($start)) $end->addDay();
         $entryOpen = $start->copy()->subMinutes($grace->EntryEarlyMinutes);
-        $entryClose = $start->copy()->addMinutes($this->entryGraceMinutes($grace, $a->RoleName))->endOfMinute();
+        $entryClose = $start->copy()->addMinutes($this->entryGraceMinutes($grace, $a->CampusRole ?? $a->RoleName))->endOfMinute();
         $exitOpen = $end->copy()->subMinutes($grace->ExitEarlyMinutes);
         $exitClose = $end->copy()->addMinutes($grace->ExitLateMinutes)->endOfMinute();
         $deviceLogs = ($logs->get($a->DeviceID) ?? collect())->filter(fn ($log) => Carbon::parse($log->PunchTime)->betweenIncluded($entryOpen, $exitClose))->values();
-        $result = ['RosterDate' => $a->RosterDate, 'RosterPersonID' => $a->RosterPersonID, 'RosterLocationID' => $a->RosterLocationID, 'PersonName' => $a->PersonName, 'RoleName' => $a->RoleName, 'ProxyPersonName' => $a->ProxyPersonName, 'LocationName' => $a->LocationName, 'DeviceName' => $a->DeviceName, 'AcademicDepartmentName' => $a->AcademicDepartmentName, 'BatchName' => $a->BatchName, 'AcademicSession' => $a->AcademicSession, 'AcademicSemester' => $a->AcademicSemester, 'SubjectCode' => $a->SubjectCode, 'SubjectName' => $a->SubjectName, 'AssignmentType' => $a->AssignmentType, 'Start' => $start->format('h:i A'), 'End' => $end->format('H:i A'), 'StartRaw' => $start->format('H:i:s'), 'EndRaw' => $end->format('H:i:s'), 'CheckIn' => null, 'CheckOut' => null, 'ActualPerson' => null, 'Status' => $holidayName ? 'Holiday' : (now()->lt($start) ? 'Upcoming' : (now()->lte($entryClose) ? 'Running' : 'Absent')), 'HolidayName' => $holidayName, 'ScheduledMinutes' => $holidayName ? 0 : $start->diffInMinutes($end), 'ActualMinutes' => 0, 'ShortMinutes' => $holidayName ? 0 : $start->diffInMinutes($end), 'LateMinutes' => null, 'EarlyOutMinutes' => null, 'EarlyOutSeconds' => null];
+        $result = ['RosterAssignmentID' => $a->RosterAssignmentID, 'MakeupOfRosterAssignmentID' => $a->MakeupOfRosterAssignmentID, 'RosterDate' => $a->RosterDate, 'RosterPersonID' => $a->RosterPersonID, 'RosterLocationID' => $a->RosterLocationID, 'DepartmentID' => $a->DepartmentID, 'BatchID' => $a->BatchID, 'SubjectID' => $a->SubjectID, 'SubjectSectionID' => $a->SubjectSectionID, 'PersonName' => $a->PersonName, 'RoleName' => $a->RoleName, 'ProxyPersonName' => $a->ProxyPersonName, 'LocationName' => $a->LocationName, 'DeviceName' => $a->DeviceName, 'AcademicDepartmentName' => $a->AcademicDepartmentName, 'BatchName' => $a->BatchName, 'AcademicSession' => $a->AcademicSession, 'AcademicSemester' => $a->AcademicSemester, 'SubjectCode' => $a->SubjectCode, 'SubjectName' => $a->SubjectName, 'SubjectSection' => $a->SubjectSection, 'AssignmentType' => $a->AssignmentType, 'Start' => $start->format('h:i A'), 'End' => $end->format('H:i A'), 'StartRaw' => $start->format('H:i:s'), 'EndRaw' => $end->format('H:i:s'), 'CheckIn' => null, 'CheckOut' => null, 'ActualPerson' => null, 'Status' => $holidayName ? 'Holiday' : (now()->lt($start) ? 'Upcoming' : (now()->lte($entryClose) ? 'Running' : 'Absent')), 'HolidayName' => $holidayName, 'ScheduledMinutes' => $holidayName ? 0 : $start->diffInMinutes($end), 'ActualMinutes' => 0, 'ShortMinutes' => $holidayName ? 0 : $start->diffInMinutes($end), 'LateMinutes' => null, 'EarlyOutMinutes' => null, 'EarlyOutSeconds' => null];
         if ($holidayName) return $result;
         foreach ([['zk' => $a->ZKUserID, 'name' => $a->PersonName, 'proxy' => false], ['zk' => $a->ProxyZKUserID, 'name' => $a->ProxyPersonName, 'proxy' => true]] as $candidate) {
             if (!$candidate['zk']) continue;
@@ -141,7 +142,9 @@ class RosterReportController extends Controller
         return match (strtolower(trim($roleName))) {
             'student' => (int) $grace->StudentGraceMinutes,
             'teacher', 'faculty' => (int) $grace->TeacherGraceMinutes,
-            default => (int) $grace->EntryLateMinutes,
+            'staff' => (int) $grace->StaffGraceMinutes,
+            'visitor' => (int) $grace->VisitorGraceMinutes,
+            default => 0,
         };
     }
 }

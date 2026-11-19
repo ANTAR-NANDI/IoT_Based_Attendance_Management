@@ -11,24 +11,36 @@ class CampusAttendanceController extends Controller
     public function settings()
     {
         $settings = DB::table('tblCampusAttendanceSetting')->where('id', 1)->firstOrFail();
-        $devices = DB::table('tblDevice')->where('Status', 1)->orderBy('DeviceName')->get();
+        $roleSettings = DB::table('tblCampusRoleTimeSetting')->orderBy('RoleName')->get()->keyBy('RoleName');
 
-        return view('campus-attendance.settings', compact('settings', 'devices'));
+        return view('campus-attendance.settings', compact('settings', 'roleSettings'));
     }
 
     public function updateSettings(Request $request)
     {
         $values = $request->validate([
-            'EntryTime' => ['required', 'date_format:H:i'],
-            'EntryGraceMinutes' => ['required', 'integer', 'min:0', 'max:240'],
-            'CampusDeviceID' => ['required', 'exists:tblDevice,DeviceID'],
+            'roles' => ['required', 'array'],
+            'roles.*.EntryTime' => ['required', 'date_format:H:i'],
+            'roles.*.EntryGraceMinutes' => ['required', 'integer', 'min:0', 'max:240'],
+            'roles.*.LeaveTime' => ['required', 'date_format:H:i'],
+            'roles.*.LeaveGraceMinutes' => ['required', 'integer', 'min:0', 'max:240'],
         ]);
+        // Visitors are admitted at the configured time with no grace period.
+        $values['roles']['Visitor']['EntryGraceMinutes'] = 0;
+        $values['roles']['Visitor']['LeaveGraceMinutes'] = 0;
 
-        $isActiveDevice = DB::table('tblDevice')->where('DeviceID', $values['CampusDeviceID'])->where('Status', 1)->exists();
-        abort_unless($isActiveDevice, 422, 'Select an active campus entrance device.');
-        DB::table('tblCampusAttendanceSetting')->where('id', 1)->update($values + ['updated_at' => now()]);
+        DB::transaction(function () use ($values) {
+            DB::table('tblCampusAttendanceSetting')->where('id', 1)->update(['updated_at' => now()]);
+            foreach (['Staff', 'Faculty', 'Visitor', 'Student'] as $role) {
+                $roleValues = $values['roles'][$role];
+                DB::table('tblCampusRoleTimeSetting')->updateOrInsert(
+                    ['RoleName' => $role],
+                    $roleValues + ['Status' => true, 'updated_at' => now(), 'created_at' => now()]
+                );
+            }
+        });
 
-        return back()->with('success', 'Campus entry attendance settings updated.');
+        return back()->with('success', 'Campus entry and leave time settings updated for every role.');
     }
 
     public function report(Request $request)
@@ -40,13 +52,9 @@ class CampusAttendanceController extends Controller
             ->select('s.*', 'd.DeviceName')
             ->where('s.id', 1)
             ->firstOrFail();
-        $deadline = Carbon::parse("{$date} {$settings->EntryTime}")->addMinutes($settings->EntryGraceMinutes)->endOfMinute();
-        if (empty($settings->CampusDeviceID)) {
-            $rows = collect();
-            $summary = ['Present' => 0, 'Late' => 0, 'Absent' => 0, 'Pending' => 0];
-
-            return view('campus-attendance.report', compact('date', 'settings', 'deadline', 'rows', 'summary'));
-        }
+        $roleSettings = DB::table('tblCampusRoleTimeSetting')->where('Status', 1)->get()->keyBy('RoleName');
+        $fallback = (object) ['EntryTime' => $settings->EntryTime, 'EntryGraceMinutes' => $settings->EntryGraceMinutes, 'LeaveTime' => '17:00:00', 'LeaveGraceMinutes' => 0];
+        $deadline = Carbon::parse("{$date} {$fallback->EntryTime}")->addMinutes($fallback->EntryGraceMinutes)->endOfMinute();
         $people = DB::table('tblRosterPerson as p')
             ->leftJoin('tblDepartment as d', 'p.DepartmentID', '=', 'd.DepartmentID')
             ->leftJoin('tblDesignation as des', 'p.DesignationID', '=', 'des.DesignationID')
@@ -54,8 +62,7 @@ class CampusAttendanceController extends Controller
             ->select('p.*', 'd.DepartmentName as SelectedDepartment', 'des.DesignationName as SelectedDesignation')
             ->orderBy('p.PersonName')
             ->get();
-        $logsByZktId = empty($settings->CampusDeviceID) ? collect() : DB::table('tblAttendanceLog')
-            ->where('DeviceID', $settings->CampusDeviceID)
+        $logsByZktId = DB::table('tblAttendanceLog')
             ->whereDate('PunchTime', $date)
             ->orderBy('PunchTime')
             ->get()
@@ -65,14 +72,17 @@ class CampusAttendanceController extends Controller
             ->get()
             ->keyBy('RosterPersonID');
 
-        $rows = $people->map(function ($person) use ($logsByZktId, $approvals, $deadline, $date) {
+        $rows = $people->map(function ($person) use ($logsByZktId, $approvals, $roleSettings, $fallback, $date) {
+            $role = ucfirst(strtolower(trim((string) $person->CampusRole)));
+            $roleSetting = $roleSettings->get($role, $fallback);
+            $personDeadline = Carbon::parse("{$date} {$roleSetting->EntryTime}")->addMinutes($roleSetting->EntryGraceMinutes)->endOfMinute();
             $punch = $person->ZKUserID ? $logsByZktId->get((string) $person->ZKUserID)?->first() : null;
             $punchTime = $punch ? Carbon::parse($punch->PunchTime) : null;
             $approval = $approvals->get($person->RosterPersonID);
-            $isFutureWindow = $date === now()->toDateString() && now()->lessThanOrEqualTo($deadline);
+            $isFutureWindow = $date === now()->toDateString() && now()->lessThanOrEqualTo($personDeadline);
             $status = $punchTime === null
                 ? ($isFutureWindow ? 'Pending' : 'Absent')
-                : ($punchTime->lessThanOrEqualTo($deadline) ? 'Present' : 'Late - Absent');
+                : ($punchTime->lessThanOrEqualTo($personDeadline) ? 'Present' : 'Late - Absent');
 
             if ($status === 'Late - Absent' && $approval) {
                 $status = $approval->IsApproved ? 'Confirmed Present' : 'Absent (Not Approved)';
@@ -85,8 +95,11 @@ class CampusAttendanceController extends Controller
                 'DepartmentName' => $person->SelectedDepartment,
                 'DesignationName' => $person->SelectedDesignation,
                 'ZKUserID' => $person->ZKUserID,
+                'RoleName' => $role,
+                'EntryTime' => Carbon::parse($roleSetting->EntryTime)->format('h:i A'),
+                'LeaveTime' => Carbon::parse($roleSetting->LeaveTime)->format('h:i A'),
                 'PunchTime' => $punchTime?->format('h:i A'),
-                'LateMinutes' => $punchTime && $punchTime->greaterThan($deadline) ? $deadline->diffInMinutes($punchTime) : null,
+                'LateMinutes' => $punchTime && $punchTime->greaterThan($personDeadline) ? $personDeadline->diffInMinutes($punchTime) : null,
                 'Status' => $status,
                 'Approval' => $approval,
             ];

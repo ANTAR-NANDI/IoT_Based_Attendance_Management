@@ -89,63 +89,6 @@
 
                     </div>
 
-                    <!-- Session -->
-                    <div>
-
-                        <label class="block font-semibold mb-2">
-                            Session
-                        </label>
-
-                        <input
-                            type="text"
-                            name="Session"
-                            value="{{ old('Session') }}"
-                            placeholder="2025-2026"
-                            required
-                            class="w-full border rounded-lg px-4 py-2 focus:ring-2 focus:ring-indigo-500">
-
-                    </div>
-
-                    <!-- Semester -->
-                    <div>
-
-                        <label class="block font-semibold mb-2">
-                            Semester
-                        </label>
-
-                        <input
-                            type="text"
-                            name="Semester"
-                            value="{{ old('Semester') }}"
-                            maxlength="30"
-                            required
-                            placeholder="e.g. L4-T2"
-                            class="w-full border rounded-lg px-4 py-2 focus:ring-2 focus:ring-indigo-500">
-
-                    </div>
-
-                    <!-- Status -->
-                    <div>
-
-                        <label class="block font-semibold mb-2">
-                            Status
-                        </label>
-
-                        <select
-                            name="Status"
-                            class="w-full border rounded-lg px-4 py-2 focus:ring-2 focus:ring-indigo-500">
-
-                            <option value="1" selected>
-                                Active
-                            </option>
-
-                            <option value="0">
-                                Inactive
-                            </option>
-
-                        </select>
-
-                    </div>
                 </div>
 
             </div>

@@ -108,6 +108,8 @@
 
                     </div>
 
+                    <div><label class="block font-semibold mb-2">Teaching Section <span class="font-normal text-slate-500">(optional)</span></label><select name="SubjectSectionID" class="w-full border rounded-lg px-4 py-2"><option value="">No teaching section</option>@foreach($sections as $section)<option value="{{ $section->SubjectSectionID }}" @selected(old('SubjectSectionID', $subject->SubjectSectionID) == $section->SubjectSectionID)>{{ $section->SubjectSectionName }}{{ !$section->Status ? ' (Inactive)' : '' }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">Managed in Subject Sections. This is not a student batch section.</p></div>
+
                 </div>
 
                 <!-- Buttons -->

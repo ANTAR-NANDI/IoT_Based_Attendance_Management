@@ -63,6 +63,7 @@ class RosterPersonController extends Controller
             'ShortName' => ['nullable', 'max:30'],
             'DepartmentID' => ['required', 'exists:tblDepartment,DepartmentID'],
             'DesignationID' => ['required', 'exists:tblDesignation,DesignationID'],
+            'CampusRole' => ['required', Rule::in(['Staff', 'Faculty', 'Visitor', 'Student'])],
             'ZKUserID' => ['nullable', 'max:50', Rule::unique('tblRosterPerson', 'ZKUserID')->ignore($person?->RosterPersonID, 'RosterPersonID')],
             'WorkMode' => ['required', Rule::in(['Normal', 'Roster', 'Both'])],
             'Status' => ['required', 'boolean'],

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class SubjectController extends Controller
 {
@@ -12,9 +13,11 @@ class SubjectController extends Controller
     {
         $query = DB::table('tblSubject as s')
             ->join('tblDepartment as d', 's.DepartmentID', '=', 'd.DepartmentID')
+            ->leftJoin('tblSubjectSection as ss', 's.SubjectSectionID', '=', 'ss.SubjectSectionID')
             ->select(
                 's.*',
-                'd.DepartmentName'
+                'd.DepartmentName',
+                'ss.SubjectSectionName'
             );
 
         if ($request->filled('search')) {
@@ -23,6 +26,7 @@ class SubjectController extends Controller
 
                 $q->where('s.Code', 'like', "%{$request->search}%")
                     ->orWhere('s.SubjectName', 'like', "%{$request->search}%")
+                    ->orWhere('ss.SubjectSectionName', 'like', "%{$request->search}%")
                     ->orWhere('d.DepartmentName', 'like', "%{$request->search}%");
             });
         }
@@ -43,7 +47,8 @@ class SubjectController extends Controller
             ->orderBy('DepartmentName')
             ->get();
 
-        return view('subjects.create', compact('departments'));
+        $sections = DB::table('tblSubjectSection')->where('Status', 1)->orderBy('SubjectSectionName')->get();
+        return view('subjects.create', compact('departments', 'sections'));
     }
 
     /**
@@ -56,8 +61,10 @@ class SubjectController extends Controller
             // Sec A and Sec B), so its course code is not globally unique.
             'Code' => 'required|max:20',
             'SubjectName' => 'required|max:150',
+            'SubjectSectionID' => 'nullable|exists:tblSubjectSection,SubjectSectionID',
             'DepartmentID' => 'required'
         ]);
+        $this->ensureUniqueSection($request);
 
         try {
 
@@ -65,6 +72,8 @@ class SubjectController extends Controller
 
                 'Code' => $request->Code,
                 'SubjectName' => $request->SubjectName,
+                'Section' => $this->sectionName($request),
+                'SubjectSectionID' => $request->SubjectSectionID,
                 'DepartmentID' => $request->DepartmentID,
                 'created_at' => now(),
                 'updated_at' => now()
@@ -99,10 +108,12 @@ class SubjectController extends Controller
         $departments = DB::table('tblDepartment')
             ->orderBy('DepartmentName')
             ->get();
+        $sections = DB::table('tblSubjectSection')->orderByDesc('Status')->orderBy('SubjectSectionName')->get();
 
         return view('subjects.edit', compact(
             'subject',
-            'departments'
+            'departments',
+            'sections'
         ));
     }
 
@@ -115,8 +126,10 @@ class SubjectController extends Controller
             // Keep duplicate course codes valid for separately listed sections.
             'Code' => 'required|max:20',
             'SubjectName' => 'required|max:150',
+            'SubjectSectionID' => 'nullable|exists:tblSubjectSection,SubjectSectionID',
             'DepartmentID' => 'required'
         ]);
+        $this->ensureUniqueSection($request, (int) $id);
 
         try {
 
@@ -126,6 +139,8 @@ class SubjectController extends Controller
 
                     'Code' => $request->Code,
                     'SubjectName' => $request->SubjectName,
+                    'Section' => $this->sectionName($request),
+                    'SubjectSectionID' => $request->SubjectSectionID,
                     'DepartmentID' => $request->DepartmentID,
                     'updated_at' => now()
 
@@ -140,6 +155,21 @@ class SubjectController extends Controller
                 ->withInput()
                 ->with('error', $e->getMessage());
         }
+    }
+
+    private function ensureUniqueSection(Request $request, ?int $ignoreId = null): void
+    {
+        $exists = DB::table('tblSubject')->where('DepartmentID', $request->DepartmentID)->where('Code', trim($request->Code))
+            ->when($request->filled('SubjectSectionID'), fn ($query) => $query->where('SubjectSectionID', $request->SubjectSectionID), fn ($query) => $query->whereNull('SubjectSectionID'))
+            ->when($ignoreId, fn ($query) => $query->where('SubjectID', '!=', $ignoreId))->exists();
+        if ($exists) throw ValidationException::withMessages(['SubjectSectionID' => 'This department already has the same subject code and teaching section.']);
+    }
+
+    private function sectionName(Request $request): string
+    {
+        return $request->filled('SubjectSectionID')
+            ? DB::table('tblSubjectSection')->where('SubjectSectionID', $request->SubjectSectionID)->value('SubjectSectionName')
+            : 'General';
     }
 
     /**

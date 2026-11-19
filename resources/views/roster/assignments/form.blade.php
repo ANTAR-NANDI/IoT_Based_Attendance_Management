@@ -13,6 +13,7 @@
         <div class="grid gap-5 md:grid-cols-2">
             <div><label>Start date *</label><input required type="date" name="RosterDate" value="{{ old('RosterDate',$assignment?->SeriesStartDate ?? $assignment?->RosterDate ?? now()->toDateString()) }}" class="mt-1 w-full rounded border p-2"></div>
             <div><label>Duty type *</label><select id="assignment-type" name="AssignmentType" class="mt-1 w-full rounded border p-2">@foreach(['General Duty','Class Duty','Makeup Class','Rescheduled Class','Exam Duty','Other'] as $type)<option value="{{ $type }}" @selected(old('AssignmentType',$assignment?->AssignmentType ?? 'General Duty') === $type)>{{ $type }}</option>@endforeach</select></div>
+            <div id="makeup-source-section" class="hidden md:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-4"><label class="font-semibold text-amber-900">Missed class to replace *</label><select id="makeup-source" name="MakeupOfRosterAssignmentID" class="mt-1 w-full rounded border p-2"><option value="">Select a missed class</option>@foreach($missedClasses as $missed)<option value="{{ $missed['RosterAssignmentID'] }}" data-teacher-id="{{ $missed['RosterPersonID'] }}" data-department-id="{{ $missed['DepartmentID'] }}" data-batch-id="{{ $missed['BatchID'] }}" data-subject-id="{{ $missed['SubjectID'] }}" @selected(old('MakeupOfRosterAssignmentID',$assignment?->MakeupOfRosterAssignmentID) == $missed['RosterAssignmentID'])>{{ $missed['RosterDateLabel'] }} · {{ $missed['PersonName'] }} · {{ $missed['SubjectCode'] }} — {{ $missed['SubjectName'] }} · {{ $missed['BatchName'] }} · {{ $missed['Start'] }}–{{ $missed['End'] }}</option>@endforeach</select><p class="mt-2 text-xs text-amber-800">Only completed Class Duties marked absent are shown. Choosing one automatically fills the teacher, department, batch and subject; choose a new date, time and room below.</p></div>
             <div><label>Repeat</label><select name="RepeatMode" class="mt-1 w-full rounded border p-2">@foreach(['Once' => 'Once only', 'Daily' => 'Every day in date range', 'Weekly' => 'Selected weekdays in date range'] as $value => $label)<option value="{{ $value }}" @selected(old('RepeatMode',$assignment?->RepeatMode ?? 'Once') === $value)>{{ $label }}</option>@endforeach</select></div>
             <div><label>End date</label><input type="date" name="EndDate" value="{{ old('EndDate',$assignment?->SeriesEndDate ?? $assignment?->RosterDate) }}" class="mt-1 w-full rounded border p-2"></div>
             <div class="md:col-span-2"><label>Weekly weekdays</label><div class="mt-2 flex flex-wrap gap-3">@foreach(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] as $i => $day)<label class="rounded border px-3 py-2"><input type="checkbox" name="Weekdays[]" value="{{ $i }}" @checked(in_array($i, $savedWeekdays))> {{ $day }}</label>@endforeach</div>@if($assignment)<p class="mt-2 text-xs text-slate-500">Saving a repeated routine updates every date in that routine. Older one-day duties are shown as “Once only”.</p>@endif</div>
@@ -26,25 +27,27 @@
                             @foreach($departments as $department)<option value="{{ $department->DepartmentID }}" @selected(old('DepartmentID',$assignment?->DepartmentID) == $department->DepartmentID)>{{ $department->DepartmentName }}</option>@endforeach
                         </select>
                     </div>
+                    <div><label>Session</label><select id="session-id" name="SessionID" class="mt-1 w-full rounded border p-2" disabled><option value="">Select department first</option>@foreach($sessions as $session)<option value="{{ $session->SessionID }}" @selected(old('SessionID', $selectedAcademicSetup?->SessionID) == $session->SessionID)>{{ $session->SessionName }}</option>@endforeach</select></div>
+                    <div><label>Semester</label><select id="semester-id" name="SemesterID" class="mt-1 w-full rounded border p-2" disabled><option value="">Select session first</option>@foreach($semesters as $semester)<option value="{{ $semester->SemesterID }}" @selected(old('SemesterID', $selectedAcademicSetup?->SemesterID) == $semester->SemesterID)>{{ $semester->SemesterName }}</option>@endforeach</select></div>
                     <div>
-                        <label>Batch / session / semester</label>
+                        <label>Batch</label>
                         <select id="batch-id" name="BatchID" class="mt-1 w-full rounded border p-2" disabled>
-                            <option value="">Select department first</option>
-                            @foreach($batches as $batch)<option value="{{ $batch->BatchID }}" data-department-id="{{ $batch->DepartmentID }}" @selected(old('BatchID',$assignment?->BatchID) == $batch->BatchID)>{{ $batch->BatchName }} — {{ $batch->Session }}, Sem {{ $batch->Semester }}</option>@endforeach
+                            <option value="">Select semester first</option>
+                            @foreach($batches as $batch)<option value="{{ $batch->BatchID }}" data-department-id="{{ $batch->DepartmentID }}" @selected(old('BatchID',$assignment?->BatchID) == $batch->BatchID)>{{ $batch->BatchName }}</option>@endforeach
                         </select>
                     </div>
                     <div>
                         <label>Subject</label>
                         <select id="subject-id" name="SubjectID" class="select2-subject mt-1 w-full rounded border p-2" disabled>
                             <option value="">Search subject by code or name</option>
-                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }}</option>@endforeach
+                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }}</option>@endforeach
                         </select>
                     </div>
                 </div>
-                <p class="mt-3 text-xs text-indigo-700">Select a department first. Only its batches and subjects will be shown.</p>
+                <p class="mt-3 text-xs text-indigo-700">Choose department, session, and semester in order. Only batches imported or linked to that academic combination will be shown.</p>
             </div>
             <div id="exact-time-section" class="md:col-span-2 rounded-lg border border-emerald-100 bg-emerald-50 p-4"><div class="mb-3 text-sm font-semibold text-emerald-900">Exact class / exam time — required for Class, Makeup, Rescheduled, and Exam Duty</div><div class="grid gap-5 md:grid-cols-2"><div><label>Start time</label><input type="time" name="CustomStartTime" value="{{ old('CustomStartTime',$assignment ? \Carbon\Carbon::parse($assignment->StartTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div><div><label>End time</label><input type="time" name="CustomEndTime" value="{{ old('CustomEndTime',$assignment ? \Carbon\Carbon::parse($assignment->EndTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div></div></div>
-            <div><label>Faculty *</label><select required name="RosterPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('RosterPersonID',$assignment?->RosterPersonID) == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select></div>
+            <div><label>Faculty *</label><select required id="roster-person-id" name="RosterPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('RosterPersonID',$assignment?->RosterPersonID) == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select></div>
             <div><label>Planned proxy faculty</label><select name="ProxyPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search proxy faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('ProxyPersonID',$assignment?->ProxyPersonID) == $person->RosterPersonID)>{{ $person->PersonName }}</option>@endforeach</select></div>
             <div id="shift-section"><label>Shift template (General / Other / Security)</label><select name="RosterShiftID" class="mt-1 w-full rounded border p-2"><option value="">Select a shift template</option>@foreach($shifts as $shift)<option value="{{ $shift->RosterShiftID }}" @selected(old('RosterShiftID',$assignment?->RosterShiftID) == $shift->RosterShiftID)>{{ $shift->ShiftName }}</option>@endforeach</select></div>
             <div><label>Room No.</label><select name="RosterLocationID" class="mt-1 w-full rounded border p-2"><option value="">Select room</option>@foreach($locations as $location)<option value="{{ $location->RosterLocationID }}" @selected(old('RosterLocationID',$assignment?->RosterLocationID) == $location->RosterLocationID)>{{ $location->LocationName }}{{ $location->DeviceName ? ' — '.$location->DeviceName : ' — no ZKT device' }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">The room’s active ZKT device is assigned automatically. A room is required for classes and exams.</p></div>
@@ -59,38 +62,63 @@
     const exactTimeSection = document.getElementById('exact-time-section');
     const shiftSection = document.getElementById('shift-section');
     const departmentSelect = document.getElementById('department-id');
+    const sessionSelect = document.getElementById('session-id');
+    const semesterSelect = document.getElementById('semester-id');
     const batchSelect = document.getElementById('batch-id');
     const subjectSelect = document.getElementById('subject-id');
+    const teacherSelect = document.getElementById('roster-person-id');
+    const makeupSourceSection = document.getElementById('makeup-source-section');
+    const makeupSource = document.getElementById('makeup-source');
 
-    function filterAcademicOptions(select, placeholder) {
-        const departmentId = departmentSelect.value;
-        const selectedOption = select.options[select.selectedIndex];
-        const selectedDepartment = selectedOption?.dataset?.departmentId;
-        select.disabled = !departmentId;
-        [...select.options].forEach((option, index) => {
-            if (index === 0) return;
-            option.hidden = option.dataset.departmentId !== departmentId;
-            option.disabled = option.dataset.departmentId !== departmentId;
-        });
-        select.options[0].text = departmentId ? placeholder : 'Select department first';
-        if (!departmentId || selectedDepartment !== departmentId) select.value = '';
-        if (window.jQuery && select.classList.contains('select2-subject')) window.jQuery(select).trigger('change.select2');
+    const academicSetups = @json($academicSetups);
+    function filterOptions(select, allowed, placeholder, reset = true) {
+        const selected = select.value;
+        [...select.options].forEach((option, index) => { if (index) { const show = allowed.includes(String(option.value)); option.hidden = !show; option.disabled = !show; } });
+        select.disabled = !allowed.length;
+        select.options[0].text = placeholder;
+        if (reset && !allowed.includes(String(selected))) select.value = '';
     }
-
     function updateAcademicFields() {
-        filterAcademicOptions(batchSelect, 'Select batch');
-        filterAcademicOptions(subjectSelect, 'Select subject');
+        const departmentId = String(departmentSelect.value);
+        const sessionIds = [...sessionSelect.options].slice(1).map(option => String(option.value));
+        filterOptions(sessionSelect, sessionIds, departmentId ? 'Select session' : 'Select department first');
+        const sessionId = String(sessionSelect.value);
+        const semesterIds = [...semesterSelect.options].slice(1).map(option => String(option.value));
+        filterOptions(semesterSelect, semesterIds, sessionId ? 'Select semester' : 'Select session first');
+        const semesterId = String(semesterSelect.value);
+        const batchIds = [...batchSelect.options].slice(1).filter(option => option.dataset.departmentId === departmentId).map(option => String(option.value));
+        filterOptions(batchSelect, batchIds, semesterId ? 'Select batch' : 'Select semester first');
+        const subjectIds = [...subjectSelect.options].slice(1).filter(option => option.dataset.departmentId === departmentId).map(option => String(option.value));
+        filterOptions(subjectSelect, subjectIds, departmentId ? 'Select subject' : 'Select department first');
+        if (window.jQuery) window.jQuery(subjectSelect).trigger('change.select2');
     }
     function updateDutyFields() {
         const academic = ['Class Duty', 'Makeup Class', 'Rescheduled Class', 'Exam Duty'].includes(assignmentType.value);
+        const makeup = assignmentType.value === 'Makeup Class';
         academicSection.classList.toggle('hidden', !academic);
         exactTimeSection.classList.toggle('hidden', !academic);
         shiftSection.classList.toggle('hidden', academic);
+        makeupSourceSection.classList.toggle('hidden', !makeup);
+        makeupSource.disabled = !makeup;
+    }
+    function applyMakeupSource() {
+        const option = makeupSource.options[makeupSource.selectedIndex];
+        if (!option?.value) return;
+        teacherSelect.value = option.dataset.teacherId;
+        departmentSelect.value = option.dataset.departmentId;
+        updateAcademicFields();
+        batchSelect.value = option.dataset.batchId;
+        subjectSelect.value = option.dataset.subjectId;
+        if (window.jQuery) window.jQuery(teacherSelect).add(subjectSelect).trigger('change.select2');
     }
     assignmentType.addEventListener('change', updateDutyFields);
     departmentSelect.addEventListener('change', updateAcademicFields);
+    sessionSelect.addEventListener('change', updateAcademicFields);
+    semesterSelect.addEventListener('change', updateAcademicFields);
+    makeupSource.addEventListener('change', applyMakeupSource);
     updateDutyFields();
     updateAcademicFields();
+    if (makeupSource.value) applyMakeupSource();
 </script>
 @endsection
 @push('scripts')

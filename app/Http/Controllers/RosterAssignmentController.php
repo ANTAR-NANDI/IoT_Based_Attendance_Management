@@ -146,8 +146,13 @@ class RosterAssignmentController extends Controller
 
     private function formData($assignment = null): array
     {
+        $selectedAcademicSetup = $assignment?->BatchID
+            ? DB::table('tblBatchAcademicSetup')->where('DepartmentID', $assignment->DepartmentID)->where('BatchID', $assignment->BatchID)->first()
+            : null;
+
         return [
             'assignment' => $assignment,
+            'missedClasses' => $this->missedClasses($assignment?->MakeupOfRosterAssignmentID),
             'people' => DB::table('tblRosterPerson')->where('Status', 1)->orderBy('PersonName')->get(),
             'shifts' => DB::table('tblRosterShift')->where('Status', 1)->orderBy('StartTime')->get(),
             'locations' => DB::table('tblRosterLocation as l')
@@ -158,7 +163,14 @@ class RosterAssignmentController extends Controller
                 ->get(),
             'departments' => DB::table('tblDepartment')->orderBy('DepartmentName')->get(),
             'batches' => DB::table('tblBatch')->where('Status', 1)->orderBy('BatchName')->get(),
-            'subjects' => DB::table('tblSubject')->orderBy('SubjectName')->get(),
+            'academicSetups' => DB::table('tblBatchAcademicSetup')->get(),
+            'sessions' => DB::table('tblSession')->where('Status', 1)->orderByDesc('SessionName')->get(),
+            'semesters' => DB::table('tblSemester')->where('Status', 1)->orderBy('SortOrder')->orderBy('SemesterName')->get(),
+            'selectedAcademicSetup' => $selectedAcademicSetup,
+            'subjects' => DB::table('tblSubject as subject')
+                ->join('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+                ->select('subject.*', 'section.SubjectSectionName')
+                ->orderBy('subject.SubjectName')->orderBy('section.SubjectSectionName')->get(),
         ];
     }
 
@@ -177,14 +189,40 @@ class RosterAssignmentController extends Controller
             'CustomEndTime' => ['nullable', 'date_format:H:i'],
             'RosterLocationID' => ['nullable', 'exists:tblRosterLocation,RosterLocationID'],
             'AssignmentType' => ['required', Rule::in(['General Duty', 'Class Duty', 'Makeup Class', 'Rescheduled Class', 'Exam Duty', 'Other'])],
+            'MakeupOfRosterAssignmentID' => ['nullable', 'exists:tblRosterAssignment,RosterAssignmentID'],
             'DepartmentID' => ['nullable', 'exists:tblDepartment,DepartmentID'],
             'BatchID' => ['nullable', 'exists:tblBatch,BatchID'],
+            'SessionID' => ['nullable', 'exists:tblSession,SessionID'],
+            'SemesterID' => ['nullable', 'exists:tblSemester,SemesterID'],
             'SubjectID' => ['nullable', 'exists:tblSubject,SubjectID'],
             'Status' => ['required', Rule::in(['Active', 'Cancelled', 'Hold'])],
             'Remarks' => ['nullable', 'max:255'],
         ]);
+        if ($input['AssignmentType'] === 'Makeup Class') {
+            if (empty($input['MakeupOfRosterAssignmentID'])) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['MakeupOfRosterAssignmentID' => 'Select the missed class that this makeup class replaces.']);
+            }
+            if ($request->input('RepeatMode', 'Once') !== 'Once') {
+                throw \Illuminate\Validation\ValidationException::withMessages(['RepeatMode' => 'A makeup class can be scheduled once for one missed class.']);
+            }
+            $missedClass = $this->missedClasses()->firstWhere('RosterAssignmentID', (int) $input['MakeupOfRosterAssignmentID']);
+            if (!$missedClass) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['MakeupOfRosterAssignmentID' => 'Select a class that was missed by its assigned teacher and has not already received a makeup schedule.']);
+            }
+            // The original missed class owns the teacher and academic details.
+            // Only the new date, time and room may be changed for the makeup.
+            $input['RosterPersonID'] = $missedClass['RosterPersonID'];
+            $input['DepartmentID'] = $missedClass['DepartmentID'];
+            $input['BatchID'] = $missedClass['BatchID'];
+            $input['SubjectID'] = $missedClass['SubjectID'];
+            $academicSetup = DB::table('tblBatchAcademicSetup')->where('DepartmentID', $input['DepartmentID'])->where('BatchID', $input['BatchID'])->first();
+            $input['SessionID'] = $academicSetup?->SessionID;
+            $input['SemesterID'] = $academicSetup?->SemesterID;
+        } else {
+            $input['MakeupOfRosterAssignmentID'] = null;
+        }
         if ($this->isAcademicClassType($input['AssignmentType'])) {
-            foreach (['DepartmentID' => 'department', 'BatchID' => 'batch', 'SubjectID' => 'subject', 'RosterLocationID' => 'room'] as $field => $label) {
+            foreach (['DepartmentID' => 'department', 'SessionID' => 'session', 'SemesterID' => 'semester', 'BatchID' => 'batch', 'SubjectID' => 'subject', 'RosterLocationID' => 'room'] as $field => $label) {
                 if (empty($input[$field])) throw \Illuminate\Validation\ValidationException::withMessages([$field => "Select the class {$label}."]);
             }
             if (empty($input['CustomStartTime']) || empty($input['CustomEndTime'])) throw \Illuminate\Validation\ValidationException::withMessages(['CustomStartTime' => 'Enter the exact class start and end time.']);
@@ -192,6 +230,10 @@ class RosterAssignmentController extends Controller
             if ((int) $subjectDepartment !== (int) $input['DepartmentID']) throw \Illuminate\Validation\ValidationException::withMessages(['SubjectID' => 'The subject must belong to the selected department.']);
             $batchDepartment = DB::table('tblBatch')->where('BatchID', $input['BatchID'])->value('DepartmentID');
             if ((int) $batchDepartment !== (int) $input['DepartmentID']) throw \Illuminate\Validation\ValidationException::withMessages(['BatchID' => 'The batch must belong to the selected department.']);
+            DB::table('tblBatchAcademicSetup')->updateOrInsert(
+                ['DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'], 'SessionID' => $input['SessionID'], 'SemesterID' => $input['SemesterID']],
+                ['updated_at' => now(), 'created_at' => now()]
+            );
         } elseif ($input['AssignmentType'] === 'Exam Duty') {
             if (empty($input['CustomStartTime']) || empty($input['CustomEndTime'])) throw \Illuminate\Validation\ValidationException::withMessages(['CustomStartTime' => 'Enter the exact exam start and end time.']);
             if (empty($input['RosterLocationID'])) throw \Illuminate\Validation\ValidationException::withMessages(['RosterLocationID' => 'Select the exam room.']);
@@ -219,6 +261,7 @@ class RosterAssignmentController extends Controller
             throw \Illuminate\Validation\ValidationException::withMessages(['CustomEndTime' => 'End time must be after start time.']);
         }
         unset($input['CustomStartTime'], $input['CustomEndTime']);
+        unset($input['SessionID'], $input['SemesterID']);
         $grace = DB::table('tblRosterSetting')->where('id', 1)->firstOrFail();
         return $input + [
             'StartTime' => $customStart ?: $shift->StartTime, 'EndTime' => $customEnd ?: $shift->EndTime,
@@ -226,6 +269,32 @@ class RosterAssignmentController extends Controller
             'EntryEarlyMinutes' => $grace->EntryEarlyMinutes, 'EntryLateMinutes' => $grace->EntryLateMinutes,
             'ExitEarlyMinutes' => $grace->ExitEarlyMinutes, 'ExitLateMinutes' => $grace->ExitLateMinutes,
         ];
+    }
+
+    /** Missed class duties that may receive one replacement makeup class. */
+    private function missedClasses(?int $includeSourceId = null)
+    {
+        $fromDate = now()->subMonths(6)->toDateString();
+        $toDate = now()->toDateString();
+        $linkedSourceIds = DB::table('tblRosterAssignment')
+            ->whereNotNull('MakeupOfRosterAssignmentID')
+            ->pluck('MakeupOfRosterAssignmentID')
+            ->map(fn ($id) => (int) $id);
+        $rows = app(RosterReportController::class)->attendanceRows($fromDate, $toDate, function ($query) {
+            $query->where('ra.AssignmentType', 'Class Duty')
+                ->whereNotNull('ra.SubjectID')
+                ->whereNotNull('ra.BatchID');
+        });
+
+        return $rows
+            ->filter(fn ($row) => in_array($row['Status'], ['Absent', 'Late - Absent'], true))
+            ->filter(fn ($row) => !$linkedSourceIds->contains((int) $row['RosterAssignmentID']) || (int) $row['RosterAssignmentID'] === $includeSourceId)
+            ->sortByDesc(fn ($row) => $row['RosterDate'].' '.$row['StartRaw'])
+            ->map(function ($row) {
+                $row['RosterDateLabel'] = Carbon::parse($row['RosterDate'])->format('d M Y');
+                return $row;
+            })
+            ->values();
     }
 
     private function multipleClassData(Request $request): array
@@ -436,6 +505,7 @@ class RosterAssignmentController extends Controller
             ->leftJoin('tblDepartment as dept', 'ra.DepartmentID', '=', 'dept.DepartmentID')
             ->leftJoin('tblBatch as batch', 'ra.BatchID', '=', 'batch.BatchID')
             ->leftJoin('tblSubject as subject', 'ra.SubjectID', '=', 'subject.SubjectID')
-            ->select('ra.*', 'p.PersonName', 'p.RoleName', 'proxy.PersonName as ProxyPersonName', 's.ShiftName', 'l.LocationName', 'd.DeviceName', 'dept.DepartmentName as AcademicDepartmentName', 'batch.BatchName', 'batch.Session as AcademicSession', 'batch.Semester as AcademicSemester', 'subject.Code as SubjectCode', 'subject.SubjectName');
+            ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+            ->select('ra.*', 'p.PersonName', 'p.RoleName', 'proxy.PersonName as ProxyPersonName', 's.ShiftName', 'l.LocationName', 'd.DeviceName', 'dept.DepartmentName as AcademicDepartmentName', 'batch.BatchName', 'batch.Session as AcademicSession', 'batch.Semester as AcademicSemester', 'subject.Code as SubjectCode', 'subject.SubjectName', 'subject.SubjectSectionID', 'section.SubjectSectionName as SubjectSection');
     }
 }

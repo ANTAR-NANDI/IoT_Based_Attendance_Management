@@ -15,7 +15,8 @@ class RoutineImportController extends Controller
         return view('roster.assignments.import', [
             'departments' => DB::table('tblDepartment')->orderBy('DepartmentName')->get(),
             'batches' => DB::table('tblBatch')->where('Status', 1)->orderBy('Session')->orderBy('BatchName')->get(),
-            'sessions' => DB::table('tblBatch')->where('Status', 1)->distinct()->orderBy('Session')->pluck('Session'),
+            'sessions' => DB::table('tblSession')->where('Status', 1)->orderByDesc('SessionName')->get(),
+            'semesters' => DB::table('tblSemester')->where('Status', 1)->orderBy('SortOrder')->orderBy('SemesterName')->get(),
         ]);
     }
 
@@ -163,6 +164,8 @@ class RoutineImportController extends Controller
         $input = $request->validate([
             'DepartmentID' => ['required', 'exists:tblDepartment,DepartmentID'],
             'BatchID' => ['required', 'exists:tblBatch,BatchID'],
+            'SessionID' => ['required', 'exists:tblSession,SessionID'],
+            'SemesterID' => ['required', 'exists:tblSemester,SemesterID'],
             'StartDate' => ['required', 'date'],
             'EndDate' => ['required', 'date', 'after_or_equal:StartDate'],
             'routine_file' => ['required', 'file', 'mimes:xlsx,csv', 'max:5120'],
@@ -181,6 +184,10 @@ class RoutineImportController extends Controller
 
         $settings = DB::table('tblRosterSetting')->where('id', 1)->firstOrFail();
         DB::transaction(function () use ($routines, $input, $settings) {
+            DB::table('tblBatchAcademicSetup')->updateOrInsert(
+                ['DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'], 'SessionID' => $input['SessionID'], 'SemesterID' => $input['SemesterID']],
+                ['updated_at' => now(), 'created_at' => now()]
+            );
             $batch = [];
             foreach ($routines as $routine) {
                 $seriesId = (string) Str::uuid();
@@ -221,7 +228,7 @@ class RoutineImportController extends Controller
             $headers = array_map(fn ($value) => strtolower(trim((string) $value)), $row);
             if (!array_diff($required, $headers)) { $headerRow = $index; break; }
         }
-        if ($headerRow === null) throw new \RuntimeException('Use columns: Day, In Time, Out Time, Subject Code, Teacher Code, and Room Number. Level, Term, Section, and Remarks are optional.');
+        if ($headerRow === null) throw new \RuntimeException('Use columns: Day, In Time, Out Time, Subject Code, Teacher Code, and Room Number. Subject Section, Level, Term, Section, and Remarks are optional.');
         $headers = array_map(fn ($value) => strtolower(trim((string) $value)), $rows[$headerRow]);
         $rows = array_slice($rows, $headerRow + 1);
 
@@ -233,22 +240,30 @@ class RoutineImportController extends Controller
             $weekday = $this->weekday($data['day'] ?? '');
             $start = $this->time($data['in time'] ?? ''); $end = $this->time($data['out time'] ?? '');
             if ($weekday === null || !$start || !$end || $start >= $end) throw new \RuntimeException("Row {$line}: provide a valid day and start/end time.");
-            $subjectCode = trim((string) ($data['subject code'] ?? '')); $teacherCode = trim((string) ($data['teacher code'] ?? '')); $roomNumber = trim((string) ($data['room number'] ?? ''));
+            $subjectCode = trim((string) ($data['subject code'] ?? '')); $subjectSection = trim((string) ($data['subject section'] ?? '')); $teacherCode = trim((string) ($data['teacher code'] ?? '')); $roomNumber = trim((string) ($data['room number'] ?? ''));
             $normalizedSubjectCode = strtoupper(preg_replace('/\s+/', '', ltrim($subjectCode, '*')));
 
-            $subjectQuery = DB::table('tblSubject')->where('DepartmentID', $departmentId);
+            $subjectQuery = DB::table('tblSubject as subject')
+                ->join('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+                ->where('subject.DepartmentID', $departmentId)
+                ->select('subject.*', 'section.SubjectSectionName');
             if (ctype_digit($normalizedSubjectCode)) {
                 // Excel commonly converts 04211209 to 4211209.  Compare both
                 // values numerically, without changing the stored subject code.
                 $normalizedSubjectCode = ltrim($normalizedSubjectCode, '0') ?: '0';
                 $subjectQuery->whereRaw(
-                    "TRIM(LEADING '0' FROM REPLACE(UPPER(TRIM(Code)), ' ', '')) = ?",
+                    "TRIM(LEADING '0' FROM REPLACE(UPPER(TRIM(subject.Code)), ' ', '')) = ?",
                     [$normalizedSubjectCode]
                 );
             } else {
-                $subjectQuery->whereRaw("REPLACE(UPPER(TRIM(Code)), ' ', '') = ?", [$normalizedSubjectCode]);
+                $subjectQuery->whereRaw("REPLACE(UPPER(TRIM(subject.Code)), ' ', '') = ?", [$normalizedSubjectCode]);
             }
-            $subject = $subjectQuery->first();
+            $subjects = $subjectQuery->get();
+            if ($subjects->isEmpty()) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' was not found in the selected department.");
+            if ($subjects->count() > 1 && $subjectSection === '') {
+                throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has multiple teaching sections. Add the Subject Section column and select its section.");
+            }
+            $subject = $subjectSection === '' ? $subjects->first() : $subjects->first(fn ($candidate) => strcasecmp(trim((string) $candidate->SubjectSectionName), $subjectSection) === 0);
             $teachers = DB::table('tblRosterPerson')->where('Status', 1)->where('EmployeeCode', $teacherCode)->get();
             $room = DB::table('tblRosterLocation as l')
                 ->leftJoin('tblDevice as d', function ($join) {
@@ -258,7 +273,7 @@ class RoutineImportController extends Controller
                 ->whereRaw("REPLACE(REPLACE(REPLACE(UPPER(l.LocationName), 'ROOM', ''), '-', ''), ' ', '') = ?", [strtoupper(str_replace([' ', '-'], '', $roomNumber))])
                 ->select('l.RosterLocationID', 'd.DeviceID')
                 ->first();
-            if (!$subject) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' was not found in the selected department.");
+            if (!$subject) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no teaching section named '{$subjectSection}' in the selected department.");
             if ($teachers->isEmpty()) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' was not found or is inactive.");
             if ($teachers->count() > 1) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' matches multiple active employees.");
             $teacher = $teachers->first();

@@ -2,20 +2,20 @@
 
 @section('content')
 
-<div class="max-w-5xl mx-auto">
+<div class="w-full max-w-none">
 
     <div class="bg-white rounded-xl shadow-lg overflow-hidden">
 
         <!-- Header -->
         <div class="bg-slate-800 text-white px-6 py-4 flex items-center justify-between">
 
-            <h2 class="text-xl font-semibold">
+            <h2 class="text-lg font-semibold">
                 Edit Batch
             </h2>
 
             <a href="{{ route('batches.index') }}"
-               class="px-5 py-2 bg-red-500 rounded-lg hover:bg-red-600">
-                Back
+               class="px-5 py-2 bg-slate-700 rounded-lg hover:bg-slate-800">
+                ← Back
             </a>
 
         </div>
@@ -45,8 +45,7 @@
             @method('PUT')
 
             <div class="p-8">
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
 
                     <div>
                         <label class="block font-semibold mb-2">Department</label>
@@ -74,88 +73,20 @@
 
                     </div>
 
-                    <!-- Session -->
-                    <div>
-
-                        <label class="block font-semibold mb-2">
-                            Session
-                        </label>
-
-                        <input
-                            type="text"
-                            name="Session"
-                            value="{{ old('Session', $batch->Session) }}"
-                            required
-                            class="w-full border rounded-lg px-4 py-2">
-
-                    </div>
-
-                    <!-- Semester -->
-                    <div>
-
-                        <label class="block font-semibold mb-2">
-                            Semester
-                        </label>
-
-                        <input
-                            type="text"
-                            name="Semester"
-                            value="{{ old('Semester', $batch->Semester) }}"
-                            maxlength="30"
-                            required
-                            placeholder="e.g. L4-T2"
-                            class="w-full border rounded-lg px-4 py-2">
-
-                    </div>
-
-                    <!-- Status -->
-                    <div>
-
-                        <label class="block font-semibold mb-2">
-                            Status
-                        </label>
-
-                        <select
-                            name="Status"
-                            class="w-full border rounded-lg px-4 py-2">
-
-                            <option value="1"
-                                {{ old('Status', $batch->Status) == 1 ? 'selected' : '' }}>
-                                Active
-                            </option>
-
-                            <option value="0"
-                                {{ old('Status', $batch->Status) == 0 ? 'selected' : '' }}>
-                                Inactive
-                            </option>
-
-                        </select>
-
-                    </div>
-                    </div>
-
                 </div>
 
-                <!-- Buttons -->
-                <div class="flex justify-end gap-3 mt-8 border-t pt-6">
+            </div>
 
-                    <a href="{{ route('batches.index') }}"
-                       class="px-6 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600">
-
-                        Cancel
-
-                    </a>
-
-                    <button
-                        type="submit"
+            <!-- Buttons -->
+            <div class="flex justify-end gap-3 border-t border-slate-200 px-8 py-6">
+                <a href="{{ route('batches.index') }}"
+                   class="px-6 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600">
+                    Cancel
+                </a>
+                <button type="submit"
                         class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-
-                        Update Batch
-
-                    </button>
-
-                </div>
-
+                    Update Batch
+                </button>
             </div>
 
         </form>

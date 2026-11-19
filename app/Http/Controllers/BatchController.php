@@ -22,8 +22,6 @@ class BatchController extends Controller
             $query->where(function ($q) use ($request) {
 
                 $q->where('b.BatchName', 'like', "%{$request->search}%")
-                    ->orWhere('b.Session', 'like', "%{$request->search}%")
-                    ->orWhere('b.Semester', 'like', "%{$request->search}%")
                     ->orWhere('d.DepartmentName', 'like', "%{$request->search}%");
             });
         }
@@ -40,8 +38,7 @@ class BatchController extends Controller
      */
     public function create()
     {
-        $departments = DB::table('tblDepartment')->orderBy('DepartmentName')->get();
-        return view('batches.create', compact('departments'));
+        return view('batches.create', $this->formData());
     }
 
     /**
@@ -53,9 +50,6 @@ class BatchController extends Controller
 
             'BatchName' => 'required|max:100',
 
-            'Session' => 'required|max:30',
-
-            'Semester' => 'required|string|max:30',
             'DepartmentID' => 'required|exists:tblDepartment,DepartmentID',
 
         ]);
@@ -68,11 +62,11 @@ class BatchController extends Controller
 
                 'DepartmentID' => $request->DepartmentID,
 
-                'Session' => $request->Session,
-
-                'Semester' => $request->Semester,
-
-                'Status' => $request->Status ?? 1,
+                // These legacy columns are retained for compatibility with existing data.
+                // Sessions and semesters are managed independently, not by a batch.
+                'Session' => '',
+                'Semester' => '',
+                'Status' => 1,
 
                 'created_at' => now(),
 
@@ -105,8 +99,7 @@ class BatchController extends Controller
             abort(404);
         }
 
-        $departments = DB::table('tblDepartment')->orderBy('DepartmentName')->get();
-        return view('batches.edit', compact('batch', 'departments'));
+        return view('batches.edit', $this->formData($batch));
     }
 
     /**
@@ -118,9 +111,6 @@ class BatchController extends Controller
 
             'BatchName' => 'required|max:100',
 
-            'Session' => 'required|max:30',
-
-            'Semester' => 'required|string|max:30',
             'DepartmentID' => 'required|exists:tblDepartment,DepartmentID',
 
         ]);
@@ -134,12 +124,6 @@ class BatchController extends Controller
                     'BatchName' => $request->BatchName,
 
                     'DepartmentID' => $request->DepartmentID,
-
-                    'Session' => $request->Session,
-
-                    'Semester' => $request->Semester,
-
-                    'Status' => $request->Status,
 
                     'updated_at' => now(),
 
@@ -176,5 +160,16 @@ class BatchController extends Controller
                 ->route('batches.index')
                 ->with('error', $e->getMessage());
         }
+    }
+
+    private function formData($batch = null): array
+    {
+        return [
+            'batch' => $batch,
+            'departments' => DB::table('tblDepartment')
+                ->where(fn ($query) => $query->where('Status', 1)->orWhere('DepartmentID', $batch?->DepartmentID))
+                ->orderBy('DepartmentName')
+                ->get(),
+        ];
     }
 }

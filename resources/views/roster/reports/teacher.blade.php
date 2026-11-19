@@ -45,6 +45,7 @@
     </form>
 
     @if($selectedPeople->isNotEmpty())
+        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><div class="rounded-xl bg-slate-700 p-4 text-white"><div class="text-sm text-white/80">Assigned classes</div><div class="mt-1 text-3xl font-bold">{{ $summary['Assigned'] }}</div></div><div class="rounded-xl bg-emerald-600 p-4 text-white"><div class="text-sm text-white/80">Taken</div><div class="mt-1 text-3xl font-bold">{{ $summary['Taken'] }}</div></div><div class="rounded-xl bg-rose-600 p-4 text-white"><div class="text-sm text-white/80">Missed</div><div class="mt-1 text-3xl font-bold">{{ $summary['Missed'] }}</div></div><div class="rounded-xl bg-indigo-600 p-4 text-white"><div class="text-sm text-white/80">Makeup classes</div><div class="mt-1 text-3xl font-bold">{{ $summary['Makeup'] }}</div></div></div>
         <div class="overflow-x-auto rounded-xl border bg-white">
             <table class="w-full table-fixed border-collapse text-sm">
                 <thead class="bg-slate-800 text-white">

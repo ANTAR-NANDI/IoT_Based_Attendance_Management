@@ -39,7 +39,7 @@
                     type="text"
                     name="search"
                     value="{{ request('search') }}"
-                    placeholder="Search by Batch Name, Session or Semester"
+                    placeholder="Search by batch name or department"
                     class="flex-1 rounded-lg border border-slate-300 px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
 
                 <button
@@ -79,18 +79,6 @@
                             Department
                         </th>
 
-                        <th class="px-4 py-3 text-left text-xs font-bold uppercase">
-                            Session
-                        </th>
-
-                        <th class="px-4 py-3 text-left text-xs font-bold uppercase">
-                            Semester
-                        </th>
-
-                        <th class="px-4 py-3 text-center text-xs font-bold uppercase">
-                            Status
-                        </th>
-
                         <th class="px-4 py-3 text-center text-xs font-bold uppercase">
                             Action
                         </th>
@@ -115,33 +103,6 @@
 
                         <td class="px-4 py-3">
                             {{ $batch->DepartmentName ?? 'Not assigned' }}
-                        </td>
-
-                        <td class="px-4 py-3">
-                            {{ $batch->Session }}
-                        </td>
-
-                        <td class="px-4 py-3">
-                            Semester {{ $batch->Semester }}
-                        </td>
-
-                    
-                        <td class="px-4 py-3 text-center">
-
-                            @if($batch->Status)
-
-                                <span class="inline-flex rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-700">
-                                    Active
-                                </span>
-
-                            @else
-
-                                <span class="inline-flex rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
-                                    Inactive
-                                </span>
-
-                            @endif
-
                         </td>
 
                         <td class="px-4 py-3">
@@ -205,7 +166,7 @@
 
                     <tr>
 
-                        <td colspan="8" class="text-center py-10 text-slate-500">
+                        <td colspan="4" class="text-center py-10 text-slate-500">
 
                             No Batches Found
 
