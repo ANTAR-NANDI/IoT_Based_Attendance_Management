@@ -30,8 +30,17 @@ class RoutineImportController extends Controller
             ->orderBy('PersonName')
             ->orderBy('EmployeeCode')
             ->get(['PersonName', 'ShortName', 'EmployeeCode']);
+        $subjects = DB::table('tblSubject as subject')
+            ->join('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+            ->orderBy('subject.Code')
+            ->orderBy('section.SubjectSectionName')
+            ->get(['subject.Code', 'section.SubjectSectionName']);
+        $rooms = DB::table('tblRosterLocation')
+            ->where('Status', 1)
+            ->orderBy('LocationName')
+            ->get(['LocationName']);
 
-        return response()->streamDownload(function () use ($template, $teachers) {
+        return response()->streamDownload(function () use ($template, $teachers, $subjects, $rooms) {
             $temporaryTemplate = tempnam(storage_path('app'), 'routine-template-');
 
             try {
@@ -39,7 +48,7 @@ class RoutineImportController extends Controller
                     throw new \RuntimeException('The Excel template could not be prepared.');
                 }
 
-                $this->refreshTeacherWorksheet($temporaryTemplate, $teachers->all());
+                $this->refreshLookupWorksheets($temporaryTemplate, $teachers->all(), $subjects->all(), $rooms->all());
                 readfile($temporaryTemplate);
             } finally {
                 if ($temporaryTemplate && file_exists($temporaryTemplate)) {
@@ -53,8 +62,8 @@ class RoutineImportController extends Controller
         ]);
     }
 
-    /** Refreshes the teacher lookup sheet and the calculated teacher details in the import sheet. */
-    private function refreshTeacherWorksheet(string $path, array $teachers): void
+    /** Refreshes the live dropdown lookup sheets before the Excel template is downloaded. */
+    private function refreshLookupWorksheets(string $path, array $teachers, array $subjects, array $rooms): void
     {
         if (!class_exists(\ZipArchive::class)) {
             throw new \RuntimeException('Excel template downloads need the PHP ZIP extension.');
@@ -66,87 +75,50 @@ class RoutineImportController extends Controller
         }
 
         try {
-            $lastRow = max(2, count($teachers) + 1);
-            $zip->addFromString('xl/worksheets/sheet2.xml', $this->teacherWorksheetXml($teachers, $lastRow));
-
-            $workbook = $zip->getFromName('xl/workbook.xml');
-            $routineSheet = $zip->getFromName('xl/worksheets/sheet1.xml');
-            if ($workbook === false || $routineSheet === false) {
+            if ($zip->getFromName('xl/worksheets/sheet1.xml') === false) {
                 throw new \RuntimeException('The Excel template is missing a required worksheet.');
             }
-
-            $workbook = preg_replace_callback(
-                '/(<definedName name="Teacher(?:Names|ShortNames|Codes)">Teachers!\$[ABC]\$2:\$[ABC]\$)\d+(<\/definedName>)/',
-                fn (array $match) => $match[1].$lastRow.$match[2],
-                $workbook
-            );
-            $workbook = preg_replace(
-                '/<calcPr\b[^>]*\/?>(?:<\/calcPr>)?/',
-                '<calcPr calcId="144525" calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1"/>',
-                $workbook
-            );
-            $routineSheet = $this->refreshTeacherFormulas($routineSheet, $lastRow);
-
-            $zip->addFromString('xl/workbook.xml', $workbook);
-            $zip->addFromString('xl/worksheets/sheet1.xml', $routineSheet);
+            $zip->addFromString('xl/worksheets/sheet2.xml', $this->lookupWorksheetXml(
+                ['Teacher Name', 'Short Name', 'Teacher Code'],
+                array_map(fn ($teacher) => [$teacher->PersonName, $teacher->ShortName, $teacher->EmployeeCode], $teachers),
+                [35, 18, 18]
+            ));
+            $zip->addFromString('xl/worksheets/sheet3.xml', $this->lookupWorksheetXml(
+                ['Subject Code', 'Subject Section'],
+                array_map(fn ($subject) => [(string) $subject->Code, $subject->SubjectSectionName], $subjects),
+                [22, 24]
+            ));
+            $zip->addFromString('xl/worksheets/sheet4.xml', $this->lookupWorksheetXml(
+                ['Room Number'],
+                array_map(fn ($room) => [$room->LocationName], $rooms),
+                [24]
+            ));
         } finally {
             $zip->close();
         }
     }
 
-    /**
-     * Teacher Name is the single user input.  Excel looks up its matching short
-     * name and employee code, so the file cannot accidentally combine details
-     * from two different teachers.
-     */
-    private function refreshTeacherFormulas(string $worksheet, int $lastTeacherRow): string
+    private function lookupWorksheetXml(array $headers, array $rows, array $widths): string
     {
-        // The short name is calculated now, so leave only Teacher Name as a
-        // selectable field and prevent the lookup formula from being replaced.
-        $worksheet = preg_replace(
-            '/<dataValidation\\b(?=[^>]*sqref="F2:F501")[^>]*>.*?<\\/dataValidation>/',
-            '',
-            $worksheet
-        );
-
-        return preg_replace_callback(
-            '/<c r="([FG])(\d+)"[^>]*?(?:\/>|>.*?<\/c>)/s',
-            function (array $match) use ($lastTeacherRow): string {
-                $column = $match[1];
-                $row = (int) $match[2];
-                if ($row === 1) {
-                    return $match[0];
-                }
-
-                $lookupColumn = $column === 'F' ? 2 : 3;
-                $formula = 'IFERROR(IF(E'.$row.'&lt;&gt;"",VLOOKUP(E'.$row
-                    .',Teachers!$A$2:$C$'.$lastTeacherRow.','.$lookupColumn.',FALSE),""),"")';
-
-                return '<c r="'.$column.$row.'" s="5" t="str"><f>'.$formula.'</f><v/></c>';
-            },
-            $worksheet
-        );
-    }
-
-    private function teacherWorksheetXml(array $teachers, int $lastRow): string
-    {
-        $rows = [$this->teacherWorksheetRow(1, ['Teacher Name', 'Short Name', 'Teacher Code'], 1)];
-        foreach ($teachers as $index => $teacher) {
-            $rows[] = $this->teacherWorksheetRow($index + 2, [
-                $teacher->PersonName,
-                $teacher->ShortName,
-                $teacher->EmployeeCode,
-            ], 3);
+        $rowCount = max(2, count($rows) + 1);
+        $data = [$this->lookupWorksheetRow(1, $headers, 6)];
+        foreach ($rows ?: [array_fill(0, count($headers), '')] as $index => $row) {
+            $data[] = $this->lookupWorksheetRow($index + 2, $row, 9);
+        }
+        $columns = '';
+        foreach ($widths as $index => $width) {
+            $column = $index + 1;
+            $columns .= '<col min="'.$column.'" max="'.$column.'" width="'.$width.'" customWidth="1"/>';
         }
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x14ac" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac">'
-            .'<dimension ref="A1:C'.$lastRow.'"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>'
-            .'<sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/><cols><col min="1" max="1" width="34.7109375" customWidth="1"/><col min="2" max="3" width="16.7109375" customWidth="1"/></cols>'
-            .'<sheetData>'.implode('', $rows).'</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            .'<dimension ref="A1:'.chr(64 + count($headers)).$rowCount.'"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            .'<sheetFormatPr defaultRowHeight="15"/><cols>'.$columns.'</cols><sheetData>'.implode('', $data).'</sheetData>'
+            .'<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
     }
 
-    private function teacherWorksheetRow(int $rowNumber, array $values, int $style): string
+    private function lookupWorksheetRow(int $rowNumber, array $values, int $style): string
     {
         $cells = '';
         foreach (['A', 'B', 'C'] as $index => $column) {
@@ -156,7 +128,7 @@ class RoutineImportController extends Controller
                 .'>'.htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</t></is></c>';
         }
 
-        return '<row r="'.$rowNumber.'" spans="1:3" x14ac:dyDescent="0.25">'.$cells.'</row>';
+        return '<row r="'.$rowNumber.'" spans="1:3">'.$cells.'</row>';
     }
 
     public function store(Request $request)

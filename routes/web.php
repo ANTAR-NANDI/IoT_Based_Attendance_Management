@@ -66,6 +66,9 @@ Route::middleware('auth')->group(function () {
     Route::resource('dashboard/sessions', AcademicSessionController::class)->except('show')->names('sessions');
     Route::resource('dashboard/semesters', AcademicSemesterController::class)->except('show')->names('semesters');
     Route::resource('dashboard/subject-sections', SubjectSectionController::class)->except('show')->names('subject-sections');
+    Route::get('dashboard/subjects/import', [\App\Http\Controllers\SubjectImportController::class, 'create'])->name('subjects.import.create');
+    Route::get('dashboard/subjects/import/template', [\App\Http\Controllers\SubjectImportController::class, 'template'])->name('subjects.import.template');
+    Route::post('dashboard/subjects/import', [\App\Http\Controllers\SubjectImportController::class, 'store'])->name('subjects.import.store');
     Route::resource('dashboard/subjects', SubjectController::class)->except('show')->names('subjects');
     Route::put('dashboard/holidays/weekly-settings', [HolidayController::class, 'updateWeeklySettings'])->name('holidays.weekly-settings.update');
     Route::resource('dashboard/holidays', HolidayController::class)->except('show')->names('holidays');

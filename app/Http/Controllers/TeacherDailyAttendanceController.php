@@ -33,7 +33,7 @@ class TeacherDailyAttendanceController extends Controller
             ->leftJoin('tblDesignation as des', 'p.DesignationID', '=', 'des.DesignationID')
             ->where('p.Status', 1)
             ->where('p.CampusRole', 'Faculty')
-            ->select('p.RosterPersonID', 'p.PersonName', 'p.ShortName', 'p.ZKUserID', 'd.DepartmentName', 'des.DesignationName')
+            ->select('p.RosterPersonID', 'p.PersonName', 'p.EmployeeCode', 'p.ShortName', 'p.ZKUserID', 'd.DepartmentName', 'des.DesignationName')
             ->orderBy('p.PersonName')
             ->get();
         // Daily faculty attendance is based on the first and last biometric
@@ -66,6 +66,7 @@ class TeacherDailyAttendanceController extends Controller
             return [
                 'RosterPersonID' => $person->RosterPersonID,
                 'PersonName' => $person->PersonName,
+                'EmployeeCode' => $person->EmployeeCode,
                 'ShortName' => $person->ShortName,
                 'DepartmentName' => $person->DepartmentName,
                 'DesignationName' => $person->DesignationName,
@@ -80,6 +81,7 @@ class TeacherDailyAttendanceController extends Controller
                 'LateMinutes' => $effectiveFirst && $effectiveFirst->greaterThan($deadline) ? $deadline->diffInMinutes($effectiveFirst) : null,
                 'WorkingMinutes' => $effectiveFirst && $effectiveLast ? $effectiveFirst->diffInMinutes($effectiveLast) : null,
                 'Status' => $status,
+                'AttendanceStatus' => $effectiveFirst ? 'Present' : 'Absent',
                 'Correction' => $correction,
             ];
         });

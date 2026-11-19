@@ -17,13 +17,13 @@
             </p>
         </div>
 
-        <a href="{{ route('subjects.create') }}"
+        <div class="flex gap-3"><a href="{{ route('subjects.import.create') }}" class="inline-flex items-center gap-2 bg-slate-700 hover:bg-slate-800 text-white px-5 py-2 rounded-lg shadow">Import Subjects</a><a href="{{ route('subjects.create') }}"
            class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg shadow">
 
             <span>+</span>
             <span>Add Subject</span>
 
-        </a>
+        </a></div>
 
     </div>
 
