@@ -79,7 +79,10 @@
                         </th>
 
                         <th class="px-4 py-3 text-left text-xs font-bold uppercase">
-                            Subject Session
+                            Section
+                            </th>
+                            <th class="px-4 py-3 text-left font-semibold text-slate-700">
+                                Type
                         </th>
 
                         <th class="px-4 py-3 text-left text-xs font-bold uppercase">
@@ -113,6 +116,8 @@
                         </td>
 
                         <td class="px-4 py-3">{{ $subject->SubjectSectionName }}</td>
+
+                        <td class="px-4 py-3">{{ $subject->SubjectType ?? 'Theory' }}</td>
 
                         <td class="px-4 py-3">
                             {{ $subject->DepartmentName }}
@@ -179,7 +184,7 @@
 
                     <tr>
 
-                        <td colspan="6" class="text-center py-10 text-slate-500">
+                        <td colspan="7" class="text-center py-10 text-slate-500">
 
                             No Subjects Found
 

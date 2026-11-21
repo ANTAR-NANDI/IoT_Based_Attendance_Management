@@ -40,12 +40,14 @@
                         <label>Subject</label>
                         <select id="subject-id" name="SubjectID" class="select2-subject mt-1 w-full rounded border p-2" disabled>
                             <option value="">Search subject by code or name</option>
-                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }}</option>@endforeach
+                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" data-subject-type="{{ $subject->SubjectType ?? 'Theory' }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }}</option>@endforeach
                         </select>
                     </div>
                 </div>
                 <p class="mt-3 text-xs text-indigo-700">Choose department, session, and semester in order. Only batches imported or linked to that academic combination will be shown.</p>
             </div>
+            <div id="lab-group-mode-section" class="hidden rounded-lg border border-violet-100 bg-violet-50 p-4"><label class="font-semibold text-violet-900">Lab class mode</label><select id="lab-group-mode" name="LabGroupMode" class="mt-1 w-full rounded border p-2"><option value="WholeBatch" @selected(old('LabGroupMode', $assignment?->SubjectGroupID ? 'Group' : 'WholeBatch') === 'WholeBatch')>Whole batch</option><option value="Group" @selected(old('LabGroupMode', $assignment?->SubjectGroupID ? 'Group' : 'WholeBatch') === 'Group')>Specific group</option></select><p class="mt-1 text-xs text-violet-700">Choose whether this lab is taken by the full batch or by one group.</p></div>
+            <div id="subject-group-section" class="hidden"><label>Group *</label><select id="subject-group-id" name="SubjectGroupID" class="mt-1 w-full rounded border p-2"><option value="">Select group</option>@foreach($subjectGroups as $group)<option value="{{ $group->SubjectGroupID }}" @selected(old('SubjectGroupID', $assignment?->SubjectGroupID) == $group->SubjectGroupID)>{{ $group->SubjectGroupName }}</option>@endforeach</select></div>
             <div id="exact-time-section" class="md:col-span-2 rounded-lg border border-emerald-100 bg-emerald-50 p-4"><div class="mb-3 text-sm font-semibold text-emerald-900">Exact class / exam time — required for all duty types</div><div class="grid gap-5 md:grid-cols-2"><div><label>Start time</label><input type="time" name="CustomStartTime" value="{{ old('CustomStartTime',$assignment ? \Carbon\Carbon::parse($assignment->StartTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div><div><label>End time</label><input type="time" name="CustomEndTime" value="{{ old('CustomEndTime',$assignment ? \Carbon\Carbon::parse($assignment->EndTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div></div></div>
             <div><label>Faculty *</label><select required id="roster-person-id" name="RosterPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('RosterPersonID',$assignment?->RosterPersonID) == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select></div>
             <div><label>Planned proxy faculty</label><select name="ProxyPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search proxy faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('ProxyPersonID',$assignment?->ProxyPersonID) == $person->RosterPersonID)>{{ $person->PersonName }}</option>@endforeach</select></div>
@@ -68,6 +70,10 @@
     const semesterSelect = document.getElementById('semester-id');
     const batchSelect = document.getElementById('batch-id');
     const subjectSelect = document.getElementById('subject-id');
+    const labGroupModeSection = document.getElementById('lab-group-mode-section');
+    const labGroupMode = document.getElementById('lab-group-mode');
+    const subjectGroupSection = document.getElementById('subject-group-section');
+    const subjectGroupSelect = document.getElementById('subject-group-id');
     const teacherSelect = document.getElementById('roster-person-id');
     const makeupSourceSection = document.getElementById('makeup-source-section');
     const makeupSource = document.getElementById('makeup-source');
@@ -93,15 +99,28 @@
         const subjectIds = [...subjectSelect.options].slice(1).filter(option => option.dataset.departmentId === departmentId).map(option => String(option.value));
         filterOptions(subjectSelect, subjectIds, departmentId ? 'Select subject' : 'Select department first');
         if (window.jQuery) window.jQuery(subjectSelect).trigger('change.select2');
+        updateLabGroupFields();
     }
     function updateDutyFields() {
         const academic = ['Class Duty', 'Rescheduled Class'].includes(assignmentType.value);
+        const usesExactTime = ['Class Duty', 'Rescheduled Class', 'Exam Duty'].includes(assignmentType.value);
         const makeup = assignmentType.value === 'Makeup Class';
         academicSection.classList.toggle('hidden', !academic);
-        exactTimeSection.classList.toggle('hidden', !academic);
-        shiftSection.classList.toggle('hidden', academic);
+        exactTimeSection.classList.toggle('hidden', !usesExactTime);
+        shiftSection.classList.toggle('hidden', usesExactTime);
         makeupSourceSection.classList.toggle('hidden', !makeup);
         makeupSource.disabled = !makeup;
+        updateLabGroupFields();
+    }
+    function updateLabGroupFields() {
+        const selectedSubject = subjectSelect.selectedOptions[0];
+        const isLab = !academicSection.classList.contains('hidden') && selectedSubject?.dataset.subjectType === 'Lab';
+        const useGroup = isLab && labGroupMode.value === 'Group';
+        labGroupModeSection.classList.toggle('hidden', !isLab);
+        labGroupMode.disabled = !isLab;
+        subjectGroupSection.classList.toggle('hidden', !useGroup);
+        subjectGroupSelect.disabled = !useGroup;
+        if (!useGroup) subjectGroupSelect.value = '';
     }
     function updateRepeatFields() {
         const weekly = repeatMode.value === 'Weekly';
@@ -123,10 +142,13 @@
     departmentSelect.addEventListener('change', updateAcademicFields);
     sessionSelect.addEventListener('change', updateAcademicFields);
     semesterSelect.addEventListener('change', updateAcademicFields);
+    subjectSelect.addEventListener('change', updateLabGroupFields);
+    labGroupMode.addEventListener('change', updateLabGroupFields);
     makeupSource.addEventListener('change', applyMakeupSource);
     updateDutyFields();
     updateRepeatFields();
     updateAcademicFields();
+    updateLabGroupFields();
     if (makeupSource.value) applyMakeupSource();
 </script>
 @endsection

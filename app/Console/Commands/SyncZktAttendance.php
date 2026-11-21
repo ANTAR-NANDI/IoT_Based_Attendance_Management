@@ -13,6 +13,7 @@ class SyncZktAttendance extends Command
 
     public function handle(): int
     {
+        $zkt = DB::connection('zkt_readonly');
         $imported = 0;
         $skipped = 0;
         $backfilledDeviceMappings = 0;
@@ -44,32 +45,35 @@ class SyncZktAttendance extends Command
                 }
             }, 'AttendanceLogID');
 
-        $transactions = DB::table('iclock_transaction as transaction')
-            ->leftJoin('tblAttendanceLog as attendance', 'attendance.ZKTTransactionID', '=', 'transaction.id')
-            // ZKT exports can correct/replay an existing transaction ID. Import
-            // new rows and refresh copies whose punch/device details changed.
-            ->where(function ($query) {
-                $query->whereNull('attendance.AttendanceLogID')
-                    ->orWhereRaw('attendance.PunchTime <> transaction.punch_time')
-                    ->orWhereRaw("COALESCE(attendance.PunchState, -1) <> COALESCE(transaction.punch_state, -1)")
-                    // The app table was created with utf8mb4_unicode_ci while
-                    // ZKT's iclock table uses utf8mb4_0900_ai_ci. Compare the
-                    // serials with one explicit collation so mixed database
-                    // collations never prevent a sync.
-                    ->orWhereRaw("CONVERT(COALESCE(attendance.DeviceSerialNo, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci <> CONVERT(COALESCE(transaction.terminal_sn, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci");
-            })
-            ->select('transaction.*')
-            ->orderBy('transaction.id');
+        // This connection is read-only and this command never issues a write
+        // to the ZKT database. It reads only iclock_transaction.
+        $transactions = $zkt->table('iclock_transaction')
+            ->select('*')
+            ->orderBy('id');
 
-        if ($this->option('from-id') !== null) {
-            $transactions->where('transaction.id', '>=', (int) $this->option('from-id'));
+        // After the initial import, fetch only transactions added after the
+        // newest local copy. This avoids scanning millions of old ZKT rows on
+        // every scheduled run. Use --from-id for an intentional backfill.
+        $fromId = $this->option('from-id');
+        if ($fromId === null) {
+            $fromId = ((int) DB::table('tblAttendanceLog')->max('ZKTTransactionID')) + 1;
         }
+        $transactions->where('id', '>=', (int) $fromId);
 
         $transactions->chunkById(250, function ($rows) use (&$imported, &$skipped, &$unmatchedSerials, $deviceIdsBySerial) {
             $payload = [];
             $syncedAt = now();
+            $existingLogs = DB::table('tblAttendanceLog')
+                ->whereIn('ZKTTransactionID', $rows->pluck('id'))
+                ->get(['ZKTTransactionID', 'PunchTime', 'PunchState', 'DeviceSerialNo'])
+                ->keyBy('ZKTTransactionID');
 
             foreach ($rows as $transaction) {
+                $existing = $existingLogs->get($transaction->id);
+                if ($existing && $this->matchesExistingTransaction($existing, $transaction)) {
+                    continue;
+                }
+
                 $employeeId = trim((string) $transaction->emp_code);
 
                 // tblAttendanceLog currently uses an unsigned numeric employee ID.
@@ -128,5 +132,12 @@ class SyncZktAttendance extends Command
     private function normaliseSerial(mixed $serial): string
     {
         return strtoupper(trim((string) $serial));
+    }
+
+    private function matchesExistingTransaction(object $attendance, object $transaction): bool
+    {
+        return (string) $attendance->PunchTime === (string) $transaction->punch_time
+            && (int) ($attendance->PunchState ?? -1) === (int) ($transaction->punch_state ?? -1)
+            && $this->normaliseSerial($attendance->DeviceSerialNo) === $this->normaliseSerial($transaction->terminal_sn ?? null);
     }
 }

@@ -233,7 +233,7 @@ class RoutineImportController extends Controller
             $subjects = $subjectQuery->get();
             if ($subjects->isEmpty()) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' was not found in the selected department.");
             if ($subjects->count() > 1 && $subjectSection === '') {
-                throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has multiple teaching sections. Add the Subject Section column and select its section.");
+                throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has multiple sections. Add the Subject Section column and select its section.");
             }
             $subject = $subjectSection === '' ? $subjects->first() : $subjects->first(fn ($candidate) => strcasecmp(trim((string) $candidate->SubjectSectionName), $subjectSection) === 0);
             $teachers = DB::table('tblRosterPerson')->where('Status', 1)->where('EmployeeCode', $teacherCode)->get();
@@ -245,7 +245,7 @@ class RoutineImportController extends Controller
                 ->whereRaw("REPLACE(REPLACE(REPLACE(UPPER(l.LocationName), 'ROOM', ''), '-', ''), ' ', '') = ?", [strtoupper(str_replace([' ', '-'], '', $roomNumber))])
                 ->select('l.RosterLocationID', 'd.DeviceID')
                 ->first();
-            if (!$subject) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no teaching section named '{$subjectSection}' in the selected department.");
+            if (!$subject) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no section named '{$subjectSection}' in the selected department.");
             if ($teachers->isEmpty()) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' was not found or is inactive.");
             if ($teachers->count() > 1) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' matches multiple active employees.");
             $teacher = $teachers->first();

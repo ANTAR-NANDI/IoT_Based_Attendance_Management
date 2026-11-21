@@ -61,11 +61,12 @@ class SubjectImportController extends Controller
             if (!array_filter($data, fn ($value) => trim((string) $value) !== '')) continue;
             $code = trim((string) $data['subject code']);
             $name = trim((string) $data['subject name']);
-            $sectionName = trim((string) ($data['subject session'] ?? $data['teaching section'] ?? '')) ?: 'General';
+            // Accept legacy column headings while standardizing new imports on "Subject Section".
+            $sectionName = trim((string) ($data['subject section'] ?? $data['subject session'] ?? $data['teaching section'] ?? '')) ?: 'General';
             if (!$code || !$name) throw new \RuntimeException("Row {$line}: Subject Code and Subject Name are required.");
             if (mb_strlen($code) > 20 || mb_strlen($name) > 150 || mb_strlen($sectionName) > 50) throw new \RuntimeException("Row {$line}: one or more values are too long.");
             $key = $departmentId.'|'.Str::lower($code).'|'.Str::lower($sectionName);
-            if (isset($seen[$key])) throw new \RuntimeException("Row {$line}: this Department, Subject Code, and Subject Session is duplicated in the file.");
+            if (isset($seen[$key])) throw new \RuntimeException("Row {$line}: this Department, Subject Code, and Section is duplicated in the file.");
             $seen[$key] = true;
             $result[] = ['DepartmentID' => $departmentId, 'Code' => $code, 'SubjectName' => $name, 'Section' => $sectionName];
         }

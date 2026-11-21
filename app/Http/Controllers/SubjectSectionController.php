@@ -13,12 +13,12 @@ class SubjectSectionController extends Controller
         $items = DB::table('tblSubjectSection')
             ->when($request->filled('search'), fn ($query) => $query->where('SubjectSectionName', 'like', '%'.$request->search.'%'))
             ->orderByDesc('Status')->orderBy('SubjectSectionName')->paginate(20)->withQueryString();
-        return view('academic-catalog.index', ['items' => $items, 'title' => 'Subject Session Management', 'singular' => 'Subject Session', 'nameField' => 'SubjectSectionName', 'createRoute' => 'subject-sections.create', 'editRoute' => 'subject-sections.edit', 'destroyRoute' => 'subject-sections.destroy']);
+        return view('academic-catalog.index', ['items' => $items, 'title' => 'Subject Section Management', 'singular' => 'Subject Section', 'nameField' => 'SubjectSectionName', 'createRoute' => 'subject-sections.create', 'editRoute' => 'subject-sections.edit', 'destroyRoute' => 'subject-sections.destroy']);
     }
 
     public function create()
     {
-        return view('academic-catalog.form', ['item' => null, 'title' => 'Add Subject Session', 'nameField' => 'SubjectSectionName', 'nameLabel' => 'Subject Session Name', 'action' => route('subject-sections.store')]);
+        return view('academic-catalog.form', ['item' => null, 'title' => 'Add Subject Section', 'nameField' => 'SubjectSectionName', 'nameLabel' => 'Subject Section Name', 'action' => route('subject-sections.store')]);
     }
 
     public function store(Request $request)
@@ -31,7 +31,7 @@ class SubjectSectionController extends Controller
     public function edit(int $id)
     {
         $item = DB::table('tblSubjectSection')->where('SubjectSectionID', $id)->firstOrFail();
-        return view('academic-catalog.form', ['item' => $item, 'title' => 'Edit Subject Session', 'nameField' => 'SubjectSectionName', 'nameLabel' => 'Subject Session Name', 'action' => route('subject-sections.update', $id)]);
+        return view('academic-catalog.form', ['item' => $item, 'title' => 'Edit Subject Section', 'nameField' => 'SubjectSectionName', 'nameLabel' => 'Subject Section Name', 'action' => route('subject-sections.update', $id)]);
     }
 
     public function update(Request $request, int $id)

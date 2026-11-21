@@ -127,7 +127,14 @@
 
                     </div>
 
-                    <div><label class="block font-semibold mb-2">Subject Session <span class="font-normal text-slate-500">(optional)</span></label><select name="SubjectSectionID" class="w-full border rounded-lg px-4 py-2 focus:ring-2 focus:ring-indigo-500"><option value="">No subject session</option>@foreach($sections as $section)<option value="{{ $section->SubjectSectionID }}" @selected(old('SubjectSectionID') == $section->SubjectSectionID)>{{ $section->SubjectSectionName }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">Managed in Subject Sessions. This is not a student batch section.</p></div>
+                    <div>
+                        <label class="block font-semibold mb-2">Subject Type</label>
+                        <select name="SubjectType" required class="w-full border rounded-lg px-4 py-2 focus:ring-2 focus:ring-indigo-500">
+                            @foreach(['Theory', 'Lab', 'Viva'] as $type)<option value="{{ $type }}" @selected(old('SubjectType', 'Theory') === $type)>{{ $type }}</option>@endforeach
+                        </select>
+                    </div>
+
+                    <div><label class="block font-semibold mb-2">Section <span class="font-normal text-slate-500">(optional)</span></label><select name="SubjectSectionID" class="w-full border rounded-lg px-4 py-2 focus:ring-2 focus:ring-indigo-500"><option value="">No section</option>@foreach($sections as $section)<option value="{{ $section->SubjectSectionID }}" @selected(old('SubjectSectionID') == $section->SubjectSectionID)>{{ $section->SubjectSectionName }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">For example: Physics Part A or Physics Part B.</p></div>
 
                 </div>
 

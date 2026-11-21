@@ -171,6 +171,7 @@ class RosterAssignmentController extends Controller
                 ->join('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
                 ->select('subject.*', 'section.SubjectSectionName')
                 ->orderBy('subject.SubjectName')->orderBy('section.SubjectSectionName')->get(),
+            'subjectGroups' => DB::table('tblSubjectGroup')->where('Status', 1)->orderBy('SubjectGroupName')->get(),
         ];
     }
 
@@ -195,6 +196,8 @@ class RosterAssignmentController extends Controller
             'SessionID' => ['nullable', 'exists:tblSession,SessionID'],
             'SemesterID' => ['nullable', 'exists:tblSemester,SemesterID'],
             'SubjectID' => ['nullable', 'exists:tblSubject,SubjectID'],
+            'LabGroupMode' => ['nullable', Rule::in(['WholeBatch', 'Group'])],
+            'SubjectGroupID' => ['nullable', 'exists:tblSubjectGroup,SubjectGroupID'],
             'Status' => ['required', Rule::in(['Active', 'Cancelled', 'Hold'])],
             'Remarks' => ['nullable', 'max:255'],
         ]);
@@ -226,8 +229,15 @@ class RosterAssignmentController extends Controller
                 if (empty($input[$field])) throw \Illuminate\Validation\ValidationException::withMessages([$field => "Select the class {$label}."]);
             }
             if (empty($input['CustomStartTime']) || empty($input['CustomEndTime'])) throw \Illuminate\Validation\ValidationException::withMessages(['CustomStartTime' => 'Enter the exact class start and end time.']);
-            $subjectDepartment = DB::table('tblSubject')->where('SubjectID', $input['SubjectID'])->value('DepartmentID');
-            if ((int) $subjectDepartment !== (int) $input['DepartmentID']) throw \Illuminate\Validation\ValidationException::withMessages(['SubjectID' => 'The subject must belong to the selected department.']);
+            $subject = DB::table('tblSubject')->where('SubjectID', $input['SubjectID'])->first(['DepartmentID', 'SubjectType']);
+            if ((int) $subject->DepartmentID !== (int) $input['DepartmentID']) throw \Illuminate\Validation\ValidationException::withMessages(['SubjectID' => 'The subject must belong to the selected department.']);
+            if (($subject->SubjectType ?? 'Theory') === 'Lab' && ($input['LabGroupMode'] ?? 'WholeBatch') === 'Group') {
+                if (empty($input['SubjectGroupID']) || !DB::table('tblSubjectGroup')->where('SubjectGroupID', $input['SubjectGroupID'])->where('Status', 1)->exists()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['SubjectGroupID' => 'Select an active group for this lab class.']);
+                }
+            } else {
+                $input['SubjectGroupID'] = null;
+            }
             $batchDepartment = DB::table('tblBatch')->where('BatchID', $input['BatchID'])->value('DepartmentID');
             if ((int) $batchDepartment !== (int) $input['DepartmentID']) throw \Illuminate\Validation\ValidationException::withMessages(['BatchID' => 'The batch must belong to the selected department.']);
             DB::table('tblBatchAcademicSetup')->updateOrInsert(
@@ -240,6 +250,7 @@ class RosterAssignmentController extends Controller
         } elseif (empty($input['RosterShiftID'])) {
             throw \Illuminate\Validation\ValidationException::withMessages(['RosterShiftID' => 'Select a shift template for a general, exam, or other duty.']);
         }
+        if (!$this->isAcademicClassType($input['AssignmentType'])) $input['SubjectGroupID'] = null;
 
         // The attendance terminal belongs to the selected room.  Never trust
         // a device ID posted by the browser for a routine.
@@ -252,7 +263,7 @@ class RosterAssignmentController extends Controller
             }
             $input['DeviceID'] = $deviceIsActive ? $deviceId : null;
         }
-        unset($input['EndDate'], $input['RepeatMode'], $input['Weekdays']);
+        unset($input['EndDate'], $input['RepeatMode'], $input['Weekdays'], $input['LabGroupMode']);
         $shift = !empty($input['RosterShiftID']) ? DB::table('tblRosterShift')->where('RosterShiftID', $input['RosterShiftID'])->firstOrFail() : null;
         $usesExactTime = in_array($input['AssignmentType'], ['Class Duty', 'Makeup Class', 'Rescheduled Class', 'Exam Duty'], true);
         $customStart = $usesExactTime ? ($input['CustomStartTime'] ?? null) : null;
