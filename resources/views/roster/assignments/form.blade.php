@@ -40,7 +40,7 @@
                         <label>Subject</label>
                         <select id="subject-id" name="SubjectID" class="select2-subject mt-1 w-full rounded border p-2" disabled>
                             <option value="">Search subject by code or name</option>
-                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" data-subject-type="{{ $subject->SubjectType ?? 'Theory' }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }}</option>@endforeach
+                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" data-subject-type="{{ strtolower(trim($subject->SubjectType ?? 'Theory')) }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }}</option>@endforeach
                         </select>
                     </div>
                 </div>
@@ -114,7 +114,7 @@
     }
     function updateLabGroupFields() {
         const selectedSubject = subjectSelect.selectedOptions[0];
-        const isLab = !academicSection.classList.contains('hidden') && selectedSubject?.dataset.subjectType === 'Lab';
+        const isLab = !academicSection.classList.contains('hidden') && selectedSubject?.dataset.subjectType === 'lab';
         const useGroup = isLab && labGroupMode.value === 'Group';
         labGroupModeSection.classList.toggle('hidden', !isLab);
         labGroupMode.disabled = !isLab;
@@ -155,5 +155,5 @@
 @push('scripts')
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
-<script>$(function () { $('#subject-id').select2({ placeholder: 'Search subject by code or name', width: '100%' }); $('.select2-teacher').select2({ placeholder: 'Search faculty by name', width: '100%' }); });</script>
+<script>$(function () { $('#subject-id').select2({ placeholder: 'Search subject by code or name', width: '100%' }).on('select2:select select2:clear', updateLabGroupFields); $('.select2-teacher').select2({ placeholder: 'Search faculty by name', width: '100%' }); });</script>
 @endpush

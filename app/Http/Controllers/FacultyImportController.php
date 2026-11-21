@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 class FacultyImportController extends Controller
@@ -46,7 +47,18 @@ class FacultyImportController extends Controller
 
         DB::transaction(function () use ($faculties) {
             foreach ($faculties as $faculty) {
-                DB::table('tblRosterPerson')->insert($faculty + ['created_at' => now(), 'updated_at' => now()]);
+                $email = $faculty['AccountEmail'];
+                unset($faculty['AccountEmail']);
+                $personId = DB::table('tblRosterPerson')->insertGetId($faculty + ['created_at' => now(), 'updated_at' => now()]);
+                DB::table('users')->insert([
+                    'name' => $faculty['PersonName'],
+                    'email' => $email,
+                    'password' => Hash::make('123456'),
+                    'role' => 'employee',
+                    'RosterPersonID' => $personId,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
             }
         });
 
@@ -57,17 +69,19 @@ class FacultyImportController extends Controller
     {
         if (!$rows) throw new \RuntimeException('The uploaded file has no rows.');
         $headers = array_map(fn ($value) => strtolower(trim(str_replace('*', '', (string) $value))), $rows[0] ?? []);
-        $required = ['faculty name', 'department', 'designation'];
+        $required = ['faculty name', 'email', 'department', 'designation'];
         if (array_diff($required, $headers)) {
-            throw new \RuntimeException('Use the downloaded template. Required columns are Faculty Name, Department and Designation.');
+            throw new \RuntimeException('Use the downloaded template. Required columns are Faculty Name, Email, Department and Designation.');
         }
 
         $departments = DB::table('tblDepartment')->where('Status', 1)->get()->keyBy(fn ($row) => Str::lower(trim($row->DepartmentName)));
         $designations = DB::table('tblDesignation')->where('Status', 1)->get()->keyBy(fn ($row) => Str::lower(trim($row->DesignationName)));
         $existingCodes = DB::table('tblRosterPerson')->whereNotNull('EmployeeCode')->pluck('EmployeeCode')->map(fn ($value) => Str::lower(trim($value)))->all();
         $existingZktIds = DB::table('tblRosterPerson')->whereNotNull('ZKUserID')->pluck('ZKUserID')->map(fn ($value) => Str::lower(trim($value)))->all();
+        $existingEmails = DB::table('users')->pluck('email')->map(fn ($value) => Str::lower(trim($value)))->all();
         $codeSeen = array_flip($existingCodes);
         $zktSeen = array_flip($existingZktIds);
+        $emailSeen = array_flip($existingEmails);
         $result = [];
 
         foreach (array_slice($rows, 1) as $index => $row) {
@@ -80,14 +94,16 @@ class FacultyImportController extends Controller
             $designationName = trim((string) ($data['designation'] ?? ''));
             $employeeCode = trim((string) ($data['faculty code'] ?? ''));
             $shortName = trim((string) ($data['short name'] ?? ''));
+            $email = Str::lower(trim((string) ($data['email'] ?? '')));
             $zktUserId = trim((string) ($data['zkt user id'] ?? ''));
             $workMode = trim((string) ($data['schedule mode'] ?? '')) ?: 'Normal';
             $status = strtolower(trim((string) ($data['status'] ?? ''))) ?: 'active';
 
-            if ($name === '' || $departmentName === '' || $designationName === '') {
-                throw new \RuntimeException("Row {$line}: Faculty Name, Department and Designation are required.");
+            if ($name === '' || $departmentName === '' || $designationName === '' || $email === '') {
+                throw new \RuntimeException("Row {$line}: Faculty Name, Email, Department and Designation are required.");
             }
-            if (mb_strlen($name) > 150 || mb_strlen($employeeCode) > 50 || mb_strlen($shortName) > 30 || mb_strlen($zktUserId) > 50) {
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) throw new \RuntimeException("Row {$line}: Email '{$email}' is invalid.");
+            if (mb_strlen($name) > 150 || mb_strlen($email) > 255 || mb_strlen($employeeCode) > 50 || mb_strlen($shortName) > 30 || mb_strlen($zktUserId) > 50) {
                 throw new \RuntimeException("Row {$line}: one or more values exceed the supported length.");
             }
 
@@ -108,6 +124,8 @@ class FacultyImportController extends Controller
                 if (isset($zktSeen[$key])) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' already exists or is duplicated in this file.");
                 $zktSeen[$key] = true;
             }
+            if (isset($emailSeen[$email])) throw new \RuntimeException("Row {$line}: Email '{$email}' already has an account or is duplicated in this file.");
+            $emailSeen[$email] = true;
 
             $result[] = [
                 'EmployeeCode' => $employeeCode ?: null,
@@ -122,6 +140,7 @@ class FacultyImportController extends Controller
                 'WorkMode' => $workMode,
                 'ZKUserID' => $zktUserId ?: null,
                 'Status' => $status === 'active',
+                'AccountEmail' => $email,
             ];
         }
 
@@ -166,14 +185,14 @@ class FacultyImportController extends Controller
 
     private function importWorksheetXml(int $departmentLastRow, int $designationLastRow): string
     {
-        $headers = ['Faculty Name *', 'Faculty Code', 'Short Name', 'ZKT User ID', 'Department *', 'Department ID', 'Designation *', 'Designation ID', 'Schedule Mode', 'Status'];
+        $headers = ['Faculty Name *', 'Faculty Code', 'Short Name', 'Email *', 'ZKT User ID', 'Department *', 'Department ID', 'Designation *', 'Designation ID', 'Schedule Mode', 'Status'];
         $rows = [$this->xlsxRow(1, $headers, 1)];
         for ($row = 2; $row <= 501; $row++) {
-            $formulaDepartment = 'IFERROR(INDEX(Departments!$A$2:$A$'.$departmentLastRow.',MATCH(E'.$row.',Departments!$B$2:$B$'.$departmentLastRow.',0)),"")';
-            $formulaDesignation = 'IFERROR(INDEX(Designations!$A$2:$A$'.$designationLastRow.',MATCH(G'.$row.',Designations!$B$2:$B$'.$designationLastRow.',0)),"")';
-            $rows[] = '<row r="'.$row.'"><c r="F'.$row.'" s="2"><f>'.$formulaDepartment.'</f><v/></c><c r="H'.$row.'" s="2"><f>'.$formulaDesignation.'</f><v/></c></row>';
+            $formulaDepartment = 'IFERROR(INDEX(Departments!$A$2:$A$'.$departmentLastRow.',MATCH(F'.$row.',Departments!$B$2:$B$'.$departmentLastRow.',0)),"")';
+            $formulaDesignation = 'IFERROR(INDEX(Designations!$A$2:$A$'.$designationLastRow.',MATCH(H'.$row.',Designations!$B$2:$B$'.$designationLastRow.',0)),"")';
+            $rows[] = '<row r="'.$row.'"><c r="G'.$row.'" s="2"><f>'.$formulaDepartment.'</f><v/></c><c r="I'.$row.'" s="2"><f>'.$formulaDesignation.'</f><v/></c></row>';
         }
-        return '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:J501"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><cols><col min="1" max="1" width="28" customWidth="1"/><col min="2" max="4" width="18" customWidth="1"/><col min="5" max="5" width="30" customWidth="1"/><col min="6" max="6" width="15" customWidth="1"/><col min="7" max="7" width="30" customWidth="1"/><col min="8" max="8" width="15" customWidth="1"/><col min="9" max="10" width="18" customWidth="1"/></cols><sheetData>'.implode('', $rows).'</sheetData><autoFilter ref="A1:J501"/><dataValidations count="4"><dataValidation type="list" allowBlank="1" sqref="E2:E501"><formula1>DepartmentNames</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="G2:G501"><formula1>DesignationNames</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="I2:I501"><formula1>"Normal,Roster,Both"</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="J2:J501"><formula1>"Active,Inactive"</formula1></dataValidation></dataValidations><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
+        return '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:K501"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews><cols><col min="1" max="1" width="28" customWidth="1"/><col min="2" max="3" width="18" customWidth="1"/><col min="4" max="4" width="30" customWidth="1"/><col min="5" max="5" width="18" customWidth="1"/><col min="6" max="6" width="30" customWidth="1"/><col min="7" max="7" width="15" customWidth="1"/><col min="8" max="8" width="30" customWidth="1"/><col min="9" max="9" width="15" customWidth="1"/><col min="10" max="11" width="18" customWidth="1"/></cols><sheetData>'.implode('', $rows).'</sheetData><autoFilter ref="A1:K501"/><dataValidations count="4"><dataValidation type="list" allowBlank="1" sqref="F2:F501"><formula1>DepartmentNames</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="H2:H501"><formula1>DesignationNames</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="J2:J501"><formula1>"Normal,Roster,Both"</formula1></dataValidation><dataValidation type="list" allowBlank="1" sqref="K2:K501"><formula1>"Active,Inactive"</formula1></dataValidation></dataValidations><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
     }
 
     private function lookupWorksheetXml(array $headers, array $records, string $idField, string $nameField): string

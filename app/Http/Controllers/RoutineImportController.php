@@ -38,7 +38,7 @@ class RoutineImportController extends Controller
         $rooms = DB::table('tblRosterLocation')
             ->where('Status', 1)
             ->orderBy('LocationName')
-            ->get(['LocationName']);
+            ->get(['RosterLocationID', 'LocationName']);
 
         return response()->streamDownload(function () use ($template, $teachers, $subjects, $rooms) {
             $temporaryTemplate = tempnam(storage_path('app'), 'routine-template-');
@@ -89,9 +89,9 @@ class RoutineImportController extends Controller
                 [22, 24]
             ));
             $zip->addFromString('xl/worksheets/sheet4.xml', $this->lookupWorksheetXml(
-                ['Room Number'],
-                array_map(fn ($room) => [$room->LocationName], $rooms),
-                [24]
+                ['Room ID', 'Room Number'],
+                array_map(fn ($room) => [(string) $room->RosterLocationID, $room->LocationName], $rooms),
+                [14, 24]
             ));
         } finally {
             $zip->close();
@@ -169,6 +169,7 @@ class RoutineImportController extends Controller
                         'RepeatMode' => 'Weekly', 'Weekdays' => json_encode([$routine['weekday']]), 'RosterPersonID' => $routine['teacher']->RosterPersonID,
                         'ProxyPersonID' => null, 'RosterShiftID' => null, 'RosterLocationID' => $routine['room']->RosterLocationID, 'DeviceID' => $routine['room']->DeviceID,
                         'AssignmentType' => 'Class Duty', 'DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'], 'SubjectID' => $routine['subject']->SubjectID,
+                        'SubjectGroupID' => $routine['group']?->SubjectGroupID,
                         'StartTime' => $routine['start'], 'EndTime' => $routine['end'], 'CrossesMidnight' => false,
                         'EntryEarlyMinutes' => $settings->EntryEarlyMinutes, 'EntryLateMinutes' => $settings->EntryLateMinutes,
                         'ExitEarlyMinutes' => $settings->ExitEarlyMinutes, 'ExitLateMinutes' => $settings->ExitLateMinutes,
@@ -200,7 +201,7 @@ class RoutineImportController extends Controller
             $headers = array_map(fn ($value) => strtolower(trim((string) $value)), $row);
             if (!array_diff($required, $headers)) { $headerRow = $index; break; }
         }
-        if ($headerRow === null) throw new \RuntimeException('Use columns: Day, In Time, Out Time, Subject Code, Teacher Code, and Room Number. Subject Section, Level, Term, Section, and Remarks are optional.');
+        if ($headerRow === null) throw new \RuntimeException('Use columns: Day, In Time, Out Time, Subject Code, Teacher Code, and Room Number. Subject Section, Level, Term, Section, Group, and Remarks are optional.');
         $headers = array_map(fn ($value) => strtolower(trim((string) $value)), $rows[$headerRow]);
         $rows = array_slice($rows, $headerRow + 1);
 
@@ -212,7 +213,7 @@ class RoutineImportController extends Controller
             $weekday = $this->weekday($data['day'] ?? '');
             $start = $this->time($data['in time'] ?? ''); $end = $this->time($data['out time'] ?? '');
             if ($weekday === null || !$start || !$end || $start >= $end) throw new \RuntimeException("Row {$line}: provide a valid day and start/end time.");
-            $subjectCode = trim((string) ($data['subject code'] ?? '')); $subjectSection = trim((string) ($data['subject section'] ?? '')); $teacherCode = trim((string) ($data['teacher code'] ?? '')); $roomNumber = trim((string) ($data['room number'] ?? ''));
+            $subjectCode = trim((string) ($data['subject code'] ?? '')); $subjectSection = trim((string) ($data['subject section'] ?? '')); $groupName = trim((string) ($data['group'] ?? '')); $teacherCode = trim((string) ($data['teacher code'] ?? '')); $roomNumber = trim((string) ($data['room number'] ?? '')); $roomId = trim((string) ($data['room id'] ?? ''));
             $normalizedSubjectCode = strtoupper(preg_replace('/\s+/', '', ltrim($subjectCode, '*')));
 
             $subjectQuery = DB::table('tblSubject as subject')
@@ -237,15 +238,22 @@ class RoutineImportController extends Controller
             }
             $subject = $subjectSection === '' ? $subjects->first() : $subjects->first(fn ($candidate) => strcasecmp(trim((string) $candidate->SubjectSectionName), $subjectSection) === 0);
             $teachers = DB::table('tblRosterPerson')->where('Status', 1)->where('EmployeeCode', $teacherCode)->get();
-            $room = DB::table('tblRosterLocation as l')
+            $roomQuery = DB::table('tblRosterLocation as l')
                 ->leftJoin('tblDevice as d', function ($join) {
                     $join->on('l.DeviceID', '=', 'd.DeviceID')->where('d.Status', 1);
                 })
                 ->where('l.Status', 1)
-                ->whereRaw("REPLACE(REPLACE(REPLACE(UPPER(l.LocationName), 'ROOM', ''), '-', ''), ' ', '') = ?", [strtoupper(str_replace([' ', '-'], '', $roomNumber))])
-                ->select('l.RosterLocationID', 'd.DeviceID')
-                ->first();
+                ->select('l.RosterLocationID', 'd.DeviceID');
+            if ($roomId !== '') $roomQuery->where('l.RosterLocationID', $roomId);
+            else $roomQuery->whereRaw("REPLACE(REPLACE(REPLACE(UPPER(l.LocationName), 'ROOM', ''), '-', ''), ' ', '') = ?", [strtoupper(str_replace([' ', '-'], '', $roomNumber))]);
+            $room = $roomQuery->first();
             if (!$subject) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no section named '{$subjectSection}' in the selected department.");
+            $group = null;
+            if ($groupName !== '') {
+                if (($subject->SubjectType ?? 'Theory') !== 'Lab') throw new \RuntimeException("Row {$line}: Group can only be selected for a lab subject.");
+                $group = DB::table('tblSubjectGroup')->where('Status', 1)->whereRaw('LOWER(SubjectGroupName) = ?', [strtolower($groupName)])->first();
+                if (!$group) throw new \RuntimeException("Row {$line}: group '{$groupName}' was not found or is inactive.");
+            }
             if ($teachers->isEmpty()) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' was not found or is inactive.");
             if ($teachers->count() > 1) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' matches multiple active employees.");
             $teacher = $teachers->first();
@@ -256,7 +264,7 @@ class RoutineImportController extends Controller
                 filled($data['term'] ?? null) ? 'Term '.trim((string) $data['term']) : null,
                 filled($data['section'] ?? null) ? 'Section '.trim((string) $data['section']) : null,
             ]);
-            $result[] = ['weekday' => $weekday, 'start' => $start, 'end' => $end, 'subject' => $subject, 'teacher' => $teacher, 'room' => $room, 'remarks' => $remarks ? implode(' | ', $remarks) : null];
+            $result[] = ['weekday' => $weekday, 'start' => $start, 'end' => $end, 'subject' => $subject, 'group' => $group, 'teacher' => $teacher, 'room' => $room, 'remarks' => $remarks ? implode(' | ', $remarks) : null];
         }
         return $result;
     }
