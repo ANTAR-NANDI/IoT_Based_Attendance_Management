@@ -11,7 +11,7 @@
             ['route' => 'semesters.index', 'label' => 'Semester Management'],
             ['route' => 'sessions.index', 'label' => 'Session Management'],
             ['route' => 'batches.index', 'label' => 'Batch Management'],
-            ['route' => 'subject-sections.index', 'label' => 'Subject Sections'],
+            ['route' => 'subject-sections.index', 'label' => 'Subject Sessions'],
             ['route' => 'subjects.index', 'label' => 'Subjects'],
             ['heading' => 'Roster Setup'],
             ['route' => 'roster.locations.index', 'label' => 'Room Setup'],

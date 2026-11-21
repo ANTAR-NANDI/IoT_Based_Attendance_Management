@@ -379,7 +379,9 @@ class RosterAssignmentController extends Controller
     {
         $start = Carbon::parse($request->RosterDate)->toDateString();
         $end = $request->filled('EndDate') ? Carbon::parse($request->EndDate)->toDateString() : $start;
-        $weekdays = collect($request->input('Weekdays', []))->map(fn ($day) => (int) $day)->values()->all();
+        $weekdays = $request->input('RepeatMode', 'Once') === 'Weekly'
+            ? collect($request->input('Weekdays', []))->map(fn ($day) => (int) $day)->values()->all()
+            : [];
 
         return [
             'SeriesStartDate' => $start,

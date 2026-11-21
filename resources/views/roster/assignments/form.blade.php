@@ -5,20 +5,20 @@
 @endpush
 @section('content')
 <div class="max-w-4xl space-y-6">
-    <div class="flex justify-between"><div><h1 class="text-2xl font-bold">{{ $assignment ? 'Edit' : 'Add' }} Roster Duty</h1><p class="text-sm text-slate-500">Class Duty uses an exact timetable time. General and security duties use a shift template.</p></div><a href="{{ route('roster.assignments.index') }}" class="rounded-lg bg-slate-700 px-4 py-2 text-white">Back</a></div>
+    <div class="flex justify-between"><div><h1 class="text-2xl font-bold">{{ $assignment ? 'Edit' : 'Add' }} Roster Duty</h1><p class="text-sm text-slate-500">Use General Class Duty for regular classes, Rescheduled Class for makeup classes, and Exam Duty for examinations.</p></div><a href="{{ route('roster.assignments.index') }}" class="rounded-lg bg-slate-700 px-4 py-2 text-white">Back</a></div>
     @if($errors->any())<div class="rounded border border-red-200 bg-red-50 p-4 text-red-700"><ul class="list-disc pl-5">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     @php($savedWeekdays = old('Weekdays', $assignment?->Weekdays ? json_decode($assignment->Weekdays, true) : []))
     <form method="POST" action="{{ $assignment ? route('roster.assignments.update',$assignment->RosterAssignmentID) : route('roster.assignments.store') }}" class="rounded-xl border bg-white p-6">
         @csrf @if($assignment) @method('PUT') @endif
         <div class="grid gap-5 md:grid-cols-2">
             <div><label>Start date *</label><input required type="date" name="RosterDate" value="{{ old('RosterDate',$assignment?->SeriesStartDate ?? $assignment?->RosterDate ?? now()->toDateString()) }}" class="mt-1 w-full rounded border p-2"></div>
-            <div><label>Duty type *</label><select id="assignment-type" name="AssignmentType" class="mt-1 w-full rounded border p-2">@foreach(['General Duty','Class Duty','Makeup Class','Rescheduled Class','Exam Duty','Other'] as $type)<option value="{{ $type }}" @selected(old('AssignmentType',$assignment?->AssignmentType ?? 'General Duty') === $type)>{{ $type }}</option>@endforeach</select></div>
+            <div><label>Duty type *</label><select id="assignment-type" name="AssignmentType" class="mt-1 w-full rounded border p-2">@foreach(['Class Duty' => 'General Class Duty', 'Rescheduled Class' => 'Rescheduled Class', 'Exam Duty' => 'Exam Duty'] as $value => $label)<option value="{{ $value }}" @selected(old('AssignmentType',$assignment?->AssignmentType ?? 'Class Duty') === $value)>{{ $label }}</option>@endforeach</select></div>
             <div id="makeup-source-section" class="hidden md:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-4"><label class="font-semibold text-amber-900">Missed class to replace *</label><select id="makeup-source" name="MakeupOfRosterAssignmentID" class="mt-1 w-full rounded border p-2"><option value="">Select a missed class</option>@foreach($missedClasses as $missed)<option value="{{ $missed['RosterAssignmentID'] }}" data-teacher-id="{{ $missed['RosterPersonID'] }}" data-department-id="{{ $missed['DepartmentID'] }}" data-batch-id="{{ $missed['BatchID'] }}" data-subject-id="{{ $missed['SubjectID'] }}" @selected(old('MakeupOfRosterAssignmentID',$assignment?->MakeupOfRosterAssignmentID) == $missed['RosterAssignmentID'])>{{ $missed['RosterDateLabel'] }} · {{ $missed['PersonName'] }} · {{ $missed['SubjectCode'] }} — {{ $missed['SubjectName'] }} · {{ $missed['BatchName'] }} · {{ $missed['Start'] }}–{{ $missed['End'] }}</option>@endforeach</select><p class="mt-2 text-xs text-amber-800">Only completed Class Duties marked absent are shown. Choosing one automatically fills the teacher, department, batch and subject; choose a new date, time and room below.</p></div>
-            <div><label>Repeat</label><select name="RepeatMode" class="mt-1 w-full rounded border p-2">@foreach(['Once' => 'Once only', 'Daily' => 'Every day in date range', 'Weekly' => 'Selected weekdays in date range'] as $value => $label)<option value="{{ $value }}" @selected(old('RepeatMode',$assignment?->RepeatMode ?? 'Once') === $value)>{{ $label }}</option>@endforeach</select></div>
+            <div><label>Repeat</label><select id="repeat-mode" name="RepeatMode" class="mt-1 w-full rounded border p-2">@foreach(['Once' => 'Once only', 'Daily' => 'Every day in date range', 'Weekly' => 'Selected weekdays in date range'] as $value => $label)<option value="{{ $value }}" @selected(old('RepeatMode',$assignment?->RepeatMode ?? 'Once') === $value)>{{ $label }}</option>@endforeach</select></div>
             <div><label>End date</label><input type="date" name="EndDate" value="{{ old('EndDate',$assignment?->SeriesEndDate ?? $assignment?->RosterDate) }}" class="mt-1 w-full rounded border p-2"></div>
-            <div class="md:col-span-2"><label>Weekly weekdays</label><div class="mt-2 flex flex-wrap gap-3">@foreach(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] as $i => $day)<label class="rounded border px-3 py-2"><input type="checkbox" name="Weekdays[]" value="{{ $i }}" @checked(in_array($i, $savedWeekdays))> {{ $day }}</label>@endforeach</div>@if($assignment)<p class="mt-2 text-xs text-slate-500">Saving a repeated routine updates every date in that routine. Older one-day duties are shown as “Once only”.</p>@endif</div>
+            <div id="weekly-weekdays-section" class="hidden md:col-span-2"><label>Weekly weekdays</label><div class="mt-2 flex flex-wrap gap-3">@foreach(['Sun','Mon','Tue','Wed','Thu','Fri','Sat'] as $i => $day)<label class="rounded border px-3 py-2"><input type="checkbox" name="Weekdays[]" value="{{ $i }}" @checked(in_array($i, $savedWeekdays))> {{ $day }}</label>@endforeach</div>@if($assignment)<p class="mt-2 text-xs text-slate-500">Saving a repeated routine updates every date in that routine. Older one-day duties are shown as “Once only”.</p>@endif</div>
             <div id="academic-section" class="md:col-span-2 rounded-lg border border-indigo-100 bg-indigo-50 p-4">
-                <div class="mb-3 text-sm font-semibold text-indigo-900">Academic details — required for Class, Makeup, and Rescheduled Class</div>
+                <div class="mb-3 text-sm font-semibold text-indigo-900">Academic details — required for General Class Duty and Rescheduled Class</div>
                 <div class="grid gap-5 md:grid-cols-3">
                     <div>
                         <label>Department</label>
@@ -46,7 +46,7 @@
                 </div>
                 <p class="mt-3 text-xs text-indigo-700">Choose department, session, and semester in order. Only batches imported or linked to that academic combination will be shown.</p>
             </div>
-            <div id="exact-time-section" class="md:col-span-2 rounded-lg border border-emerald-100 bg-emerald-50 p-4"><div class="mb-3 text-sm font-semibold text-emerald-900">Exact class / exam time — required for Class, Makeup, Rescheduled, and Exam Duty</div><div class="grid gap-5 md:grid-cols-2"><div><label>Start time</label><input type="time" name="CustomStartTime" value="{{ old('CustomStartTime',$assignment ? \Carbon\Carbon::parse($assignment->StartTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div><div><label>End time</label><input type="time" name="CustomEndTime" value="{{ old('CustomEndTime',$assignment ? \Carbon\Carbon::parse($assignment->EndTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div></div></div>
+            <div id="exact-time-section" class="md:col-span-2 rounded-lg border border-emerald-100 bg-emerald-50 p-4"><div class="mb-3 text-sm font-semibold text-emerald-900">Exact class / exam time — required for all duty types</div><div class="grid gap-5 md:grid-cols-2"><div><label>Start time</label><input type="time" name="CustomStartTime" value="{{ old('CustomStartTime',$assignment ? \Carbon\Carbon::parse($assignment->StartTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div><div><label>End time</label><input type="time" name="CustomEndTime" value="{{ old('CustomEndTime',$assignment ? \Carbon\Carbon::parse($assignment->EndTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div></div></div>
             <div><label>Faculty *</label><select required id="roster-person-id" name="RosterPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('RosterPersonID',$assignment?->RosterPersonID) == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select></div>
             <div><label>Planned proxy faculty</label><select name="ProxyPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search proxy faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('ProxyPersonID',$assignment?->ProxyPersonID) == $person->RosterPersonID)>{{ $person->PersonName }}</option>@endforeach</select></div>
             <div id="shift-section"><label>Shift template (General / Other / Security)</label><select name="RosterShiftID" class="mt-1 w-full rounded border p-2"><option value="">Select a shift template</option>@foreach($shifts as $shift)<option value="{{ $shift->RosterShiftID }}" @selected(old('RosterShiftID',$assignment?->RosterShiftID) == $shift->RosterShiftID)>{{ $shift->ShiftName }}</option>@endforeach</select></div>
@@ -58,6 +58,8 @@
 </div>
 <script>
     const assignmentType = document.getElementById('assignment-type');
+    const repeatMode = document.getElementById('repeat-mode');
+    const weeklyWeekdaysSection = document.getElementById('weekly-weekdays-section');
     const academicSection = document.getElementById('academic-section');
     const exactTimeSection = document.getElementById('exact-time-section');
     const shiftSection = document.getElementById('shift-section');
@@ -93,13 +95,18 @@
         if (window.jQuery) window.jQuery(subjectSelect).trigger('change.select2');
     }
     function updateDutyFields() {
-        const academic = ['Class Duty', 'Makeup Class', 'Rescheduled Class', 'Exam Duty'].includes(assignmentType.value);
+        const academic = ['Class Duty', 'Rescheduled Class'].includes(assignmentType.value);
         const makeup = assignmentType.value === 'Makeup Class';
         academicSection.classList.toggle('hidden', !academic);
         exactTimeSection.classList.toggle('hidden', !academic);
         shiftSection.classList.toggle('hidden', academic);
         makeupSourceSection.classList.toggle('hidden', !makeup);
         makeupSource.disabled = !makeup;
+    }
+    function updateRepeatFields() {
+        const weekly = repeatMode.value === 'Weekly';
+        weeklyWeekdaysSection.classList.toggle('hidden', !weekly);
+        weeklyWeekdaysSection.querySelectorAll('input').forEach(input => input.disabled = !weekly);
     }
     function applyMakeupSource() {
         const option = makeupSource.options[makeupSource.selectedIndex];
@@ -112,11 +119,13 @@
         if (window.jQuery) window.jQuery(teacherSelect).add(subjectSelect).trigger('change.select2');
     }
     assignmentType.addEventListener('change', updateDutyFields);
+    repeatMode.addEventListener('change', updateRepeatFields);
     departmentSelect.addEventListener('change', updateAcademicFields);
     sessionSelect.addEventListener('change', updateAcademicFields);
     semesterSelect.addEventListener('change', updateAcademicFields);
     makeupSource.addEventListener('change', applyMakeupSource);
     updateDutyFields();
+    updateRepeatFields();
     updateAcademicFields();
     if (makeupSource.value) applyMakeupSource();
 </script>
