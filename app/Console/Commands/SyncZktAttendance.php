@@ -9,11 +9,10 @@ class SyncZktAttendance extends Command
 {
     protected $signature = 'attendance:sync-zkt {--from-id= : Import source records with this ID or later}';
 
-    protected $description = 'Copy new ZKT iclock_transaction punches into tblAttendanceLog without changing ZKT data';
+    protected $description = 'Copy new ZKT iclock_transaction punches into tblAttendanceLog';
 
     public function handle(): int
     {
-        $zkt = DB::connection('zkt_readonly');
         $imported = 0;
         $skipped = 0;
         $backfilledDeviceMappings = 0;
@@ -22,10 +21,10 @@ class SyncZktAttendance extends Command
         $deviceIdsBySerial = DB::table('tblDevice')
             ->whereNotNull('SerialNo')
             ->pluck('DeviceID', 'SerialNo')
-            ->mapWithKeys(fn ($id, $serial) => [$this->normaliseSerial($serial) => $id]);
+            ->mapWithKeys(fn($id, $serial) => [
+                $this->normaliseSerial($serial) => $id,
+            ]);
 
-        // A device may be added or corrected after its punches were imported.
-        // Repair only our copied rows; the ZKT source tables are never written to.
         DB::table('tblAttendanceLog')
             ->select('AttendanceLogID', 'DeviceSerialNo')
             ->whereNull('DeviceID')
@@ -33,7 +32,10 @@ class SyncZktAttendance extends Command
             ->orderBy('AttendanceLogID')
             ->chunkById(250, function ($logs) use ($deviceIdsBySerial, &$backfilledDeviceMappings) {
                 foreach ($logs as $log) {
-                    $deviceId = $deviceIdsBySerial->get($this->normaliseSerial($log->DeviceSerialNo));
+                    $deviceId = $deviceIdsBySerial->get(
+                        $this->normaliseSerial($log->DeviceSerialNo)
+                    );
+
                     if ($deviceId === null) {
                         continue;
                     }
@@ -41,50 +43,68 @@ class SyncZktAttendance extends Command
                     $backfilledDeviceMappings += DB::table('tblAttendanceLog')
                         ->where('AttendanceLogID', $log->AttendanceLogID)
                         ->whereNull('DeviceID')
-                        ->update(['DeviceID' => $deviceId, 'updated_at' => now()]);
+                        ->update([
+                            'DeviceID' => $deviceId,
+                            'updated_at' => now(),
+                        ]);
                 }
             }, 'AttendanceLogID');
 
-        // This connection is read-only and this command never issues a write
-        // to the ZKT database. It reads only iclock_transaction.
-        $transactions = $zkt->table('iclock_transaction')
+        // Uses the default DB_CONNECTION from .env.
+        $transactions = DB::table('iclock_transaction')
             ->select('*')
             ->orderBy('id');
 
-        // After the initial import, fetch only transactions added after the
-        // newest local copy. This avoids scanning millions of old ZKT rows on
-        // every scheduled run. Use --from-id for an intentional backfill.
         $fromId = $this->option('from-id');
+
         if ($fromId === null) {
             $fromId = ((int) DB::table('tblAttendanceLog')->max('ZKTTransactionID')) + 1;
         }
+
         $transactions->where('id', '>=', (int) $fromId);
 
-        $transactions->chunkById(250, function ($rows) use (&$imported, &$skipped, &$unmatchedSerials, $deviceIdsBySerial) {
+        $transactions->chunkById(250, function ($rows) use (
+            &$imported,
+            &$skipped,
+            &$unmatchedSerials,
+            $deviceIdsBySerial
+        ) {
             $payload = [];
             $syncedAt = now();
+
             $existingLogs = DB::table('tblAttendanceLog')
                 ->whereIn('ZKTTransactionID', $rows->pluck('id'))
-                ->get(['ZKTTransactionID', 'PunchTime', 'PunchState', 'DeviceSerialNo'])
+                ->get([
+                    'ZKTTransactionID',
+                    'PunchTime',
+                    'PunchState',
+                    'DeviceSerialNo',
+                ])
                 ->keyBy('ZKTTransactionID');
 
             foreach ($rows as $transaction) {
                 $existing = $existingLogs->get($transaction->id);
+
                 if ($existing && $this->matchesExistingTransaction($existing, $transaction)) {
                     continue;
                 }
 
                 $employeeId = trim((string) $transaction->emp_code);
 
-                // tblAttendanceLog currently uses an unsigned numeric employee ID.
                 if (!ctype_digit($employeeId)) {
                     $skipped++;
-                    $this->warn("Skipped ZKT transaction {$transaction->id}: emp_code '{$employeeId}' is not numeric.");
+
+                    $this->warn(
+                        "Skipped ZKT transaction {$transaction->id}: emp_code '{$employeeId}' is not numeric."
+                    );
+
                     continue;
                 }
 
                 $serial = trim((string) ($transaction->terminal_sn ?? ''));
-                $deviceId = $serial !== '' ? $deviceIdsBySerial->get($this->normaliseSerial($serial)) : null;
+                $deviceId = $serial !== ''
+                    ? $deviceIdsBySerial->get($this->normaliseSerial($serial))
+                    : null;
 
                 if ($serial !== '' && $deviceId === null) {
                     $unmatchedSerials[$serial] = true;
@@ -96,12 +116,15 @@ class SyncZktAttendance extends Command
                     'DeviceID' => $deviceId,
                     'DeviceSerialNo' => $serial ?: null,
                     'PunchTime' => $transaction->punch_time,
-                    'PunchState' => is_numeric($transaction->punch_state) ? (int) $transaction->punch_state : null,
+                    'PunchState' => is_numeric($transaction->punch_state)
+                        ? (int) $transaction->punch_state
+                        : null,
                     'VerifyMode' => $transaction->verify_type,
                     'WorkCode' => $transaction->work_code,
                     'Temperature' => $transaction->temperature,
-                    // ZKT uses 255 for an unknown mask state; retain that as NULL.
-                    'Mask' => in_array((int) $transaction->is_mask, [0, 1], true) ? (int) $transaction->is_mask : null,
+                    'Mask' => in_array((int) $transaction->is_mask, [0, 1], true)
+                        ? (int) $transaction->is_mask
+                        : null,
                     'UploadSource' => 'ZKTeco',
                     'SyncTime' => $syncedAt,
                     'IsProcessed' => false,
@@ -111,19 +134,38 @@ class SyncZktAttendance extends Command
             }
 
             if ($payload) {
-                DB::table('tblAttendanceLog')->upsert($payload, ['ZKTTransactionID'], [
-                    'EmployeeID', 'DeviceID', 'DeviceSerialNo', 'PunchTime', 'PunchState',
-                    'VerifyMode', 'WorkCode', 'Temperature', 'Mask', 'UploadSource',
-                    'SyncTime', 'IsProcessed', 'updated_at',
-                ]);
+                DB::table('tblAttendanceLog')->upsert(
+                    $payload,
+                    ['ZKTTransactionID'],
+                    [
+                        'EmployeeID',
+                        'DeviceID',
+                        'DeviceSerialNo',
+                        'PunchTime',
+                        'PunchState',
+                        'VerifyMode',
+                        'WorkCode',
+                        'Temperature',
+                        'Mask',
+                        'UploadSource',
+                        'SyncTime',
+                        'IsProcessed',
+                        'updated_at',
+                    ]
+                );
+
                 $imported += count($payload);
             }
-        }, 'transaction.id', 'id');
+        }, 'id');
 
-        $this->info("ZKT sync complete: {$imported} imported, {$skipped} skipped, {$backfilledDeviceMappings} device mappings repaired.");
+        $this->info(
+            "ZKT sync complete: {$imported} imported, {$skipped} skipped, {$backfilledDeviceMappings} device mappings repaired."
+        );
 
         foreach (array_keys($unmatchedSerials) as $serial) {
-            $this->warn("No tblDevice matches ZKT terminal serial {$serial}; its punches were imported with DeviceID NULL.");
+            $this->warn(
+                "No tblDevice matches ZKT terminal serial {$serial}; its punches were imported with DeviceID NULL."
+            );
         }
 
         return self::SUCCESS;
@@ -138,6 +180,7 @@ class SyncZktAttendance extends Command
     {
         return (string) $attendance->PunchTime === (string) $transaction->punch_time
             && (int) ($attendance->PunchState ?? -1) === (int) ($transaction->punch_state ?? -1)
-            && $this->normaliseSerial($attendance->DeviceSerialNo) === $this->normaliseSerial($transaction->terminal_sn ?? null);
+            && $this->normaliseSerial($attendance->DeviceSerialNo)
+            === $this->normaliseSerial($transaction->terminal_sn ?? null);
     }
 }

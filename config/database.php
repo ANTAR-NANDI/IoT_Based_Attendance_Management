@@ -62,24 +62,6 @@ return [
             ]) : [],
         ],
 
-        // ZKTeco source database. Configure this connection with a MySQL user
-        // that has SELECT permission on iclock_transaction only.
-        'zkt_readonly' => [
-            'driver' => 'mysql',
-            'host' => env('ZKT_DB_HOST', '127.0.0.1'),
-            'port' => env('ZKT_DB_PORT', '3306'),
-            'database' => env('ZKT_DB_DATABASE'),
-            'username' => env('ZKT_DB_USERNAME'),
-            'password' => env('ZKT_DB_PASSWORD'),
-            'unix_socket' => env('ZKT_DB_SOCKET', ''),
-            'charset' => env('ZKT_DB_CHARSET', 'utf8mb4'),
-            'collation' => env('ZKT_DB_COLLATION', 'utf8mb4_unicode_ci'),
-            'prefix' => '',
-            'prefix_indexes' => true,
-            'strict' => true,
-            'engine' => null,
-        ],
-
         'mariadb' => [
             'driver' => 'mariadb',
             'url' => env('DB_URL'),
