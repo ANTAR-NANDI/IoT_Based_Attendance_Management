@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 class EmployeeMovementAttendanceController extends Controller
 {
     /**
-     * Show all biometric movements for one non-faculty employee.  The query is
+     * Show all biometric movements for one faculty member or employee. The query is
      * deliberately not restricted by DeviceID, so punches from every attendance
      * terminal are included in the employee's history.
      */
@@ -25,17 +25,13 @@ class EmployeeMovementAttendanceController extends Controller
         $toDate = $request->input('to_date', now()->toDateString());
         $employees = DB::table('tblRosterPerson as p')
             ->leftJoin('tblDepartment as d', 'd.DepartmentID', '=', 'p.DepartmentID')
-            ->where('p.Status', 1)
-            ->where('p.CampusRole', '!=', 'Faculty')
             ->orderBy('p.PersonName')
-            ->get(['p.RosterPersonID', 'p.PersonName', 'p.EmployeeCode', 'p.ZKUserID', 'p.CampusRole', 'd.DepartmentName']);
+            ->get(['p.RosterPersonID', 'p.PersonName', 'p.EmployeeCode', 'p.ZKUserID', 'p.CampusRole', 'p.Status', 'd.DepartmentName']);
 
         $employee = $request->filled('RosterPersonID')
             ? $employees->firstWhere('RosterPersonID', (int) $request->RosterPersonID)
             : null;
 
-        // A selected Faculty is intentionally not shown on this separate
-        // employee report, even if a handcrafted request supplies its ID.
         if ($request->filled('RosterPersonID') && !$employee) abort(404);
 
         $movements = collect();

@@ -4,8 +4,8 @@
 <div class="space-y-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
-            <h1 class="text-2xl font-bold text-slate-800">Employee Movement Attendance</h1>
-            <p class="mt-1 text-sm text-slate-500">Review a non-faculty employee’s daily attendance and every biometric movement from all attendance machines.</p>
+            <h1 class="text-2xl font-bold text-slate-800">Movement Attendance</h1>
+            <p class="mt-1 text-sm text-slate-500">Review any faculty member or employee’s daily attendance and every biometric movement from all attendance machines.</p>
         </div>
         <a href="{{ route('reports.employee-movement-attendance') }}" class="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700">Employee Movement Attendance</a>
     </div>
@@ -13,11 +13,11 @@
     <form method="GET" class="rounded-xl border bg-white p-5 shadow-sm">
         <div class="grid gap-4 md:grid-cols-[1fr_170px_170px_auto]">
             <div>
-                <label class="text-xs font-semibold text-slate-700">Employee</label>
+                <label class="text-xs font-semibold text-slate-700">Faculty / Employee</label>
                 <select required name="RosterPersonID" class="mt-1 w-full rounded border p-2">
-                    <option value="">Select employee</option>
+                    <option value="">Select faculty or employee</option>
                     @foreach($employees as $person)
-                        <option value="{{ $person->RosterPersonID }}" @selected($employee && $employee->RosterPersonID === $person->RosterPersonID)>{{ $person->PersonName }}{{ $person->EmployeeCode ? ' — '.$person->EmployeeCode : '' }} ({{ $person->CampusRole }})</option>
+                        <option value="{{ $person->RosterPersonID }}" @selected($employee && $employee->RosterPersonID === $person->RosterPersonID)>{{ $person->PersonName }}{{ $person->EmployeeCode ? ' — '.$person->EmployeeCode : '' }} ({{ $person->CampusRole }}{{ $person->Status ? '' : ' — Inactive' }})</option>
                     @endforeach
                 </select>
             </div>
@@ -58,7 +58,7 @@
             @if($movements instanceof \Illuminate\Pagination\LengthAwarePaginator)<div class="border-t px-4 py-3">{{ $movements->links() }}</div>@endif
         </div>
     @else
-        <div class="rounded-xl border border-dashed bg-white p-10 text-center text-slate-500">Select an employee and date range to view their attendance and movement records.</div>
+        <div class="rounded-xl border border-dashed bg-white p-10 text-center text-slate-500">Select a faculty member or employee and date range to view attendance and movement records.</div>
     @endif
 </div>
 @endsection
