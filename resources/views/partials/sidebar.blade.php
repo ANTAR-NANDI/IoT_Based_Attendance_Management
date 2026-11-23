@@ -30,7 +30,6 @@
             ['route' => 'reports.room-attendance', 'label' => 'Room-wise Attendance'],
             ['route' => 'reports.teacher-attendance', 'label' => 'Faculty-wise Attendance'],
             ['route' => 'reports.teacher-monthly', 'label' => 'Faculty Monthly Report'],
-            ['route' => 'reports.employee-movement-attendance', 'label' => 'Employee Movement Attendance'],
             ['route' => 'reports.teacher-class-load', 'label' => 'Teacher Class Report'],
             ['route' => 'reports.subject-routine', 'label' => 'Subject-wise Routine Report'],
             ['route' => 'reports.teacher-exceptions', 'label' => 'Teacher Exception Report'],

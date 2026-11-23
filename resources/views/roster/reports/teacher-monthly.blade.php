@@ -8,7 +8,7 @@
     </div>
 
     <form method="GET" class="rounded-xl border bg-white p-5">
-        <div class="grid gap-4 md:grid-cols-[180px_1fr_auto]">
+        <div class="grid gap-4 md:grid-cols-[180px_1fr_auto_auto]">
             <div>
                 <label class="text-xs font-semibold">Month</label>
                 <input required type="month" name="month" value="{{ $month }}" class="mt-1 w-full rounded border p-2">
@@ -23,6 +23,7 @@
                 </select>
             </div>
             <div class="self-end"><button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">View monthly report</button></div>
+            <div class="self-end"><a href="{{ route('reports.employee-movement-attendance') }}" class="inline-block rounded-lg bg-emerald-600 px-5 py-2 text-white hover:bg-emerald-700">Movement Attendance</a></div>
         </div>
     </form>
 
