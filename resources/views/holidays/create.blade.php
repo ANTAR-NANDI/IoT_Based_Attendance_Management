@@ -32,6 +32,9 @@
         <form action="{{ route('holidays.store') }}" method="POST" class="space-y-5">
 
             @csrf
+            @if ($errors->any())
+                <div class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ $errors->first() }}</div>
+            @endif
 
             {{-- Holiday Name --}}
             <div>
@@ -41,6 +44,7 @@
 
                 <input type="text"
                        name="HolidayName"
+                       value="{{ old('HolidayName') }}"
                        class="w-full rounded-lg border border-slate-300 px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                        placeholder="Enter holiday name"
                        required>
@@ -49,13 +53,20 @@
             {{-- Holiday Date --}}
             <div>
                 <label class="block text-sm font-medium text-slate-700 mb-1">
-                    Holiday Date
+                    From Date
                 </label>
 
                 <input type="date"
                        name="holidaydate"
+                       value="{{ old('holidaydate') }}"
                        class="w-full rounded-lg border border-slate-300 px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                        required>
+            </div>
+
+            <div>
+                <label for="to-date" class="block text-sm font-medium text-slate-700 mb-1">To Date</label>
+                <input id="to-date" type="date" name="to_date" value="{{ old('to_date') }}"
+                       class="w-full rounded-lg border border-slate-300 px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none" required>
             </div>
 
             {{-- Type --}}
@@ -67,9 +78,9 @@
                 <select name="type"
                         class="w-full rounded-lg border border-slate-300 px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none">
 
-                    <option value="national">National</option>
-                    <option value="company">Company</option>
-                    <option value="optional">Optional</option>
+                    <option value="national" @selected(old('type') == 'national')>National</option>
+                    <option value="company" @selected(old('type') == 'company')>Company</option>
+                    <option value="optional" @selected(old('type') == 'optional')>Optional</option>
 
                 </select>
             </div>
@@ -83,7 +94,7 @@
                 <textarea name="strDescription"
                           rows="3"
                           class="w-full rounded-lg border border-slate-300 px-4 py-2 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                          placeholder="Enter description"></textarea>
+                          placeholder="Enter description">{{ old('strDescription') }}</textarea>
             </div>
 
             {{-- Buttons --}}

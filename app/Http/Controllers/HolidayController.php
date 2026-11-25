@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Exception;
+use Carbon\CarbonPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -50,18 +51,30 @@ class HolidayController extends Controller
         $request->validate([
             'HolidayName' => 'required',
             'holidaydate' => 'required|date',
+            'to_date' => 'required|date|after_or_equal:holidaydate',
             'type' => 'required',
         ]);
 
         try {
-            DB::table('tblHolidaySetup')->insert([
-                'HolidayName' => $request->HolidayName,
-                'holidaydate' => $request->holidaydate,
-                'strDescription' => $request->strDescription,
-                'type' => $request->type,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::transaction(function () use ($request) {
+                $timestamp = now();
+                $rows = [];
+                foreach (CarbonPeriod::create($request->holidaydate, $request->to_date) as $date) {
+                    $rows[] = [
+                        'HolidayName' => $request->HolidayName,
+                        'holidaydate' => $date->toDateString(),
+                        'strDescription' => $request->strDescription,
+                        'type' => $request->type,
+                        'created_at' => $timestamp,
+                        'updated_at' => $timestamp,
+                    ];
+                    if (count($rows) === 500) {
+                        DB::table('tblHolidaySetup')->insert($rows);
+                        $rows = [];
+                    }
+                }
+                if ($rows) DB::table('tblHolidaySetup')->insert($rows);
+            });
 
             return redirect()
                 ->route('holidays.index')

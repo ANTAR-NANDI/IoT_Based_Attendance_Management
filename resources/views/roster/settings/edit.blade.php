@@ -2,13 +2,13 @@
 
 @section('content')
 <div class="max-w-5xl space-y-6">
-    <div><h1 class="text-2xl font-bold">Class Attendance Grace Settings</h1><p class="mt-1 text-sm text-slate-500">Class attendance and campus attendance use separate settings. Configure the late-arrival grace for every role below; it applies only to scheduled classes and duties.</p></div>
+    <div><h1 class="text-2xl font-bold">Class Attendance Grace Settings</h1><p class="mt-1 text-sm text-slate-500">Class attendance and campus attendance use separate settings. Configure the late-arrival grace for the roles below; it applies only to scheduled classes and duties.</p></div>
 
     <form method="POST" action="{{ route('roster.settings.update') }}" class="space-y-6">@csrf @method('PUT')
         <section class="rounded-xl border bg-white p-6">
             <div><h2 class="text-lg font-semibold">Role-specific class late-arrival grace</h2><p class="mt-1 text-sm text-slate-500">A role is marked on time when its first class punch is within this many minutes after the scheduled class start.</p></div>
             <div class="mt-5 grid gap-5 md:grid-cols-2">
-                @foreach (['Student' => 'StudentGraceMinutes', 'Faculty' => 'TeacherGraceMinutes', 'Staff' => 'StaffGraceMinutes', 'Visitor' => 'VisitorGraceMinutes'] as $role => $field)
+                @foreach (['Faculty' => 'TeacherGraceMinutes', 'Staff' => 'StaffGraceMinutes', 'Visitor' => 'VisitorGraceMinutes'] as $role => $field)
                     <div><label class="block font-semibold">{{ $role }} class grace (minutes)</label><input required min="0" max="240" type="number" name="{{ $field }}" value="{{ old($field, $settings->$field ?? 0) }}" class="mt-1 w-full rounded border p-2"><p class="mt-1 text-xs text-slate-500">Applies only to {{ strtolower($role) }} class/duty attendance.</p></div>
                 @endforeach
             </div>
