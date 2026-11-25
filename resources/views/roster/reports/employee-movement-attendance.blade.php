@@ -1,5 +1,14 @@
 @extends('layouts.master')
 
+@push('styles')
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
+    <style>
+        .select2-container { width: 100% !important; }
+        .select2-container--default .select2-selection--single { min-height: 42px; border-color: #cbd5e1; border-radius: .375rem; padding: 6px; }
+        .select2-container--default .select2-selection__arrow { height: 40px; }
+    </style>
+@endpush
+
 @section('content')
 <div class="space-y-6">
     <div class="flex flex-wrap items-start justify-between gap-3">
@@ -14,8 +23,8 @@
         <div class="grid gap-4 md:grid-cols-[1fr_170px_170px_auto]">
             <div>
                 <label class="text-xs font-semibold text-slate-700">Faculty / Employee</label>
-                <select required name="RosterPersonID" class="mt-1 w-full rounded border p-2">
-                    <option value="">Select faculty or employee</option>
+                <select required name="RosterPersonID" class="employee-filter mt-1 w-full rounded border p-2">
+                    <option value="">Write faculty or employee name</option>
                     @foreach($employees as $person)
                         <option value="{{ $person->RosterPersonID }}" @selected($employee && $employee->RosterPersonID === $person->RosterPersonID)>{{ $person->PersonName }}{{ $person->EmployeeCode ? ' — '.$person->EmployeeCode : '' }} ({{ $person->CampusRole }}{{ $person->Status ? '' : ' — Inactive' }})</option>
                     @endforeach
@@ -62,3 +71,16 @@
     @endif
 </div>
 @endsection
+
+@push('scripts')
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <script>
+        $(function () {
+            $('.employee-filter').select2({
+                placeholder: 'Write faculty or employee name',
+                width: '100%'
+            });
+        });
+    </script>
+@endpush
