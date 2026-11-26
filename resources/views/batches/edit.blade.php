@@ -55,6 +55,7 @@
                                 <option value="{{ $department->DepartmentID }}" @selected(old('DepartmentID', $batch->DepartmentID) == $department->DepartmentID)>{{ $department->DepartmentName }}</option>
                             @endforeach
                         </select>
+                        <p class="mt-1 text-xs text-slate-500">Existing batches cannot be moved between departments.</p>
                     </div>
 
                     <!-- Batch Name -->

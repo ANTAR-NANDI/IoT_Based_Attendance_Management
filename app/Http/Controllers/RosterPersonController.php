@@ -33,8 +33,9 @@ class RosterPersonController extends Controller
         DB::transaction(function () use ($data, $request) {
             $personId = DB::table('tblRosterPerson')->insertGetId($data + ['created_at' => now(), 'updated_at' => now()]);
             $this->saveEmployeeAccount($request, $personId);
+            $request->attributes->set('activity_record_id', $personId);
         });
-        return redirect()->route('roster.people.index')->with('success', 'Roster person added.');
+        return redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'roster.people.create')->with('success', 'Roster person added.');
     }
 
     public function edit(int $id)
@@ -71,6 +72,13 @@ class RosterPersonController extends Controller
             'AccountPassword' => [$account ? 'nullable' : 'required_with:AccountEmail', 'nullable', 'string', 'min:8', 'confirmed'],
         ]);
 
+        if ($account && ($request->filled('AccountPassword') || ($request->filled('AccountEmail') && $request->input('AccountEmail') !== $account->email))) {
+            $hasBackOfficeAccess = $account->role !== 'employee' || $account->access_role_id || collect(json_decode($account->permission_overrides ?? '{}', true) ?: [])->contains(true);
+            if ($hasBackOfficeAccess && (!$request->user()->isSuperAdmin() || $account->isSuperAdmin())) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['AccountEmail' => 'Only a super admin may change credentials for an account with administrative access.']);
+            }
+        }
+
         // Account credentials are stored in the users table, never on the
         // roster-person record. Keeping them out of this payload also avoids
         // inserting an unhashed password into the roster table.
@@ -85,7 +93,10 @@ class RosterPersonController extends Controller
         $account = User::where('RosterPersonID', $personId)->first();
         if (!$email) return;
         $person = DB::table('tblRosterPerson')->where('RosterPersonID', $personId)->first();
-        $attributes = ['name' => $person->PersonName, 'email' => $email, 'role' => 'employee', 'RosterPersonID' => $personId];
+        // Updating a person's details must not silently change an existing
+        // account's role. New accounts still receive the restricted default.
+        $attributes = ['name' => $person->PersonName, 'email' => $email, 'RosterPersonID' => $personId];
+        if (!$account) $attributes['role'] = 'employee';
         if ($request->filled('AccountPassword')) $attributes['password'] = Hash::make($request->input('AccountPassword'));
         if ($account) $account->forceFill($attributes)->save();
         else User::create($attributes);

@@ -62,7 +62,7 @@ class FacultyImportController extends Controller
             }
         });
 
-        return redirect()->route('roster.people.index')->with('success', count($faculties).' faculty member(s) imported successfully.');
+        return redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'roster.people.import.create')->with('success', count($faculties).' faculty member(s) imported successfully.');
     }
 
     private function resolveRows(array $rows): array

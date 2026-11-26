@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\DailyPunches;
 
 class CampusAttendanceController extends Controller
 {
@@ -67,12 +68,14 @@ class CampusAttendanceController extends Controller
             ->orderBy('PunchTime')
             ->get()
             ->groupBy(fn ($log) => (string) $log->EmployeeID);
+        $previousDate = Carbon::parse($date)->subDay()->toDateString();
+        $previousPunches = DailyPunches::lastOnDate($people, $previousDate);
         $approvals = DB::table('tblCampusAttendanceApproval')
             ->where('AttendanceDate', $date)
             ->get()
             ->keyBy('RosterPersonID');
 
-        $rows = $people->map(function ($person) use ($logsByZktId, $approvals, $roleSettings, $fallback, $date) {
+        $rows = $people->map(function ($person) use ($logsByZktId, $approvals, $roleSettings, $fallback, $date, $previousPunches, $previousDate) {
             $role = ucfirst(strtolower(trim((string) $person->CampusRole)));
             $roleSetting = $roleSettings->get($role, $fallback);
             $personDeadline = Carbon::parse("{$date} {$roleSetting->EntryTime}")->addMinutes($roleSetting->EntryGraceMinutes)->endOfMinute();
@@ -91,6 +94,7 @@ class CampusAttendanceController extends Controller
             return [
                 'RosterPersonID' => $person->RosterPersonID,
                 'PersonName' => $person->PersonName,
+                'EmployeeCode' => $person->EmployeeCode,
                 'ShortName' => $person->ShortName,
                 'DepartmentName' => $person->SelectedDepartment,
                 'DesignationName' => $person->SelectedDesignation,
@@ -99,6 +103,8 @@ class CampusAttendanceController extends Controller
                 'EntryTime' => Carbon::parse($roleSetting->EntryTime)->format('h:i A'),
                 'LeaveTime' => Carbon::parse($roleSetting->LeaveTime)->format('h:i A'),
                 'PunchTime' => $punchTime?->format('h:i A'),
+                'PreviousLastPunch' => in_array($role, ['Faculty', 'Staff'], true) ? $previousPunches->get(DailyPunches::biometricKey($person->ZKUserID))?->LastPunch : null,
+                'PreviousPunchDate' => $previousDate,
                 'LateMinutes' => $punchTime && $punchTime->greaterThan($personDeadline) ? $personDeadline->diffInMinutes($punchTime) : null,
                 'Status' => $status,
                 'Approval' => $approval,
@@ -128,6 +134,10 @@ class CampusAttendanceController extends Controller
             ['RosterPersonID' => $personId, 'AttendanceDate' => $values['AttendanceDate']],
             [...$values, 'ApprovedByUserID' => $request->user()->id, 'updated_at' => now(), 'created_at' => now()]
         );
+        try {
+            $approvalId = DB::table('tblCampusAttendanceApproval')->where('RosterPersonID', $personId)->where('AttendanceDate', $values['AttendanceDate'])->value('CampusAttendanceApprovalID');
+            if ($approvalId) $request->attributes->set('activity_record_id', $approvalId);
+        } catch (\Throwable) { /* The approval remains valid if audit metadata is unavailable. */ }
 
         return back()->with('success', 'Campus attendance confirmation saved.');
     }

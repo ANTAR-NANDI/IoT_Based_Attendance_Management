@@ -1,4 +1,3 @@
-```blade
 @extends('layouts.master')
 
 @section('content')
@@ -14,7 +13,7 @@
             </h1>
 
             <p class="text-sm text-slate-500">
-                Manage all batches
+                Manage batch numbers separately for each department.
             </p>
         </div>
 
@@ -34,6 +33,8 @@
         <form method="GET" action="{{ route('batches.index') }}">
 
             <div class="flex flex-col lg:flex-row gap-3">
+
+                <select name="department_id" class="rounded-lg border border-slate-300 px-4 py-2"><option value="">All departments</option>@foreach($departments as $department)<option value="{{ $department->DepartmentID }}" @selected(request('department_id') == $department->DepartmentID)>{{ $department->DepartmentName }}</option>@endforeach</select>
 
                 <input
                     type="text"
@@ -198,4 +199,3 @@
 </div>
 
 @endsection
-```

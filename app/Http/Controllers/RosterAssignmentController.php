@@ -12,13 +12,34 @@ class RosterAssignmentController extends Controller
 {
     public function index(Request $request)
     {
+        $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'department_id' => ['nullable', 'integer', 'exists:tblDepartment,DepartmentID'],
+            'level' => ['nullable', 'string', 'max:100', 'required_with:term'],
+            'term' => ['nullable', 'string', 'max:100'],
+        ]);
         $month = $request->input('month', now()->format('Y-m'));
-        $assignments = $this->baseQuery()
-            ->whereBetween('ra.RosterDate', [Carbon::parse($month.'-01')->startOfMonth()->toDateString(), Carbon::parse($month.'-01')->endOfMonth()->toDateString()])
+        $academicOptions = DB::table('tblRosterAssignment')->whereNotNull('DepartmentID')->whereNotNull('Remarks')
+            ->select('DepartmentID', 'Remarks')->distinct()->get()->map(function ($row) {
+                $parts = collect(explode(' | ', $row->Remarks));
+                $level = $parts->first(fn ($part) => str_starts_with($part, 'Level '));
+                $term = $parts->first(fn ($part) => str_starts_with($part, 'Term '));
+                return ['department' => (string) $row->DepartmentID, 'level' => $level ? substr($level, 6) : null, 'term' => $term ? substr($term, 5) : null];
+            })->filter(fn ($item) => filled($item['level']))->unique(fn ($item) => json_encode($item))->values();
+        $departments = DB::table('tblDepartment')->orderBy('DepartmentName')->get(['DepartmentID', 'DepartmentName']);
+        $query = $this->baseQuery()
+            ->whereBetween('ra.RosterDate', [Carbon::parse($month.'-01')->startOfMonth()->toDateString(), Carbon::parse($month.'-01')->endOfMonth()->toDateString()]);
+        if ($request->filled('department_id')) $query->where('ra.DepartmentID', $request->department_id);
+        if ($request->filled('level')) {
+            if (!$request->filled('department_id')) throw \Illuminate\Validation\ValidationException::withMessages(['department_id' => 'Select a department before selecting a level.']);
+            $query->whereRaw("LOCATE(?, CONCAT(' | ', COALESCE(ra.Remarks, ''), ' | ')) > 0", [' | Level '.$request->level.' | ']);
+        }
+        if ($request->filled('term')) $query->whereRaw("LOCATE(?, CONCAT(' | ', COALESCE(ra.Remarks, ''), ' | ')) > 0", [' | Term '.$request->term.' | ']);
+        $assignments = $query
             ->orderBy('ra.RosterDate')->orderBy('ra.StartTime')
             ->paginate(50)
             ->withQueryString();
-        return view('roster.assignments.index', compact('assignments', 'month'));
+        return view('roster.assignments.index', compact('assignments', 'month', 'departments', 'academicOptions'));
     }
 
     public function create()
@@ -62,7 +83,7 @@ class RosterAssignmentController extends Controller
             }
         });
 
-        return redirect()->route('roster.assignments.index', ['month' => Carbon::parse($dates[0])->format('Y-m')])
+        return redirect()->route($request->user()->hasPermission('routine.view') ? 'roster.assignments.index' : 'roster.assignments.create-multiple', $request->user()->hasPermission('routine.view') ? ['month' => Carbon::parse($dates[0])->format('Y-m')] : [])
             ->with('success', count($rows).' class routine(s) added for '.count($dates).' date(s).');
     }
 
@@ -87,7 +108,8 @@ class RosterAssignmentController extends Controller
                 ]));
             }
         });
-        return redirect()->route('roster.assignments.index', ['month' => Carbon::parse($dates[0])->format('Y-m')])->with('success', count($dates).' roster duty/duties added.');
+        $request->attributes->set('activity_record_id', 'series:'.$seriesId);
+        return redirect()->route($request->user()->hasPermission('routine.view') ? 'roster.assignments.index' : 'roster.assignments.create', $request->user()->hasPermission('routine.view') ? ['month' => Carbon::parse($dates[0])->format('Y-m')] : [])->with('success', count($dates).' roster duty/duties added.');
     }
 
     public function edit(int $id)
@@ -232,8 +254,9 @@ class RosterAssignmentController extends Controller
             $subject = DB::table('tblSubject')->where('SubjectID', $input['SubjectID'])->first(['DepartmentID', 'SubjectType']);
             if ((int) $subject->DepartmentID !== (int) $input['DepartmentID']) throw \Illuminate\Validation\ValidationException::withMessages(['SubjectID' => 'The subject must belong to the selected department.']);
             if (($subject->SubjectType ?? 'Theory') === 'Lab' && ($input['LabGroupMode'] ?? 'WholeBatch') === 'Group') {
-                if (empty($input['SubjectGroupID']) || !DB::table('tblSubjectGroup')->where('SubjectGroupID', $input['SubjectGroupID'])->where('Status', 1)->exists()) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['SubjectGroupID' => 'Select an active group for this lab class.']);
+                $groupMatches = !empty($input['SubjectGroupID']) && DB::table('tblSubjectGroup')->where('SubjectGroupID', $input['SubjectGroupID'])->where('Status', 1)->where('DepartmentID', $input['DepartmentID'])->where('BatchID', $input['BatchID'])->exists();
+                if (!$groupMatches) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['SubjectGroupID' => 'Select an active group for this department and batch.']);
                 }
             } else {
                 $input['SubjectGroupID'] = null;
@@ -402,7 +425,7 @@ class RosterAssignmentController extends Controller
         ];
     }
 
-    private function conflicts(array $data, ?int $ignoreId = null, ?string $ignoreSeriesId = null): bool
+    protected function conflicts(array $data, ?int $ignoreId = null, ?string $ignoreSeriesId = null): bool
     {
         if ($data['Status'] !== 'Active') return false;
         [$candidateStart, $candidateEnd] = $this->times($data);
@@ -463,7 +486,7 @@ class RosterAssignmentController extends Controller
         return false;
     }
 
-    private function roomConflicts(array $data, ?int $ignoreId = null, ?string $ignoreSeriesId = null): bool
+    protected function roomConflicts(array $data, ?int $ignoreId = null, ?string $ignoreSeriesId = null): bool
     {
         if ($data['Status'] !== 'Active' || empty($data['RosterLocationID'])) return false;
 

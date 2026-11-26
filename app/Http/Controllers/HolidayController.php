@@ -73,11 +73,15 @@ class HolidayController extends Controller
                         $rows = [];
                     }
                 }
-                if ($rows) DB::table('tblHolidaySetup')->insert($rows);
+                if (count($rows) === 1 && $request->holidaydate === $request->to_date) {
+                    $request->attributes->set('activity_record_id', DB::table('tblHolidaySetup')->insertGetId($rows[0]));
+                } elseif ($rows) {
+                    DB::table('tblHolidaySetup')->insert($rows);
+                }
             });
 
             return redirect()
-                ->route('holidays.index')
+                ->route($request->user()->hasPermission('holiday.view') ? 'holidays.index' : 'holidays.create')
                 ->with('success', 'Holiday Added Successfully');
         } catch (Exception $e) {
             return back()

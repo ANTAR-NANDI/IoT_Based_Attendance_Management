@@ -149,7 +149,7 @@ class RoutineImportController extends Controller
 
         try {
             $rows = $this->readRows($request->file('routine_file')->getPathname(), $request->file('routine_file')->getClientOriginalExtension());
-            $routines = $this->resolveRows($rows, (int) $input['DepartmentID'], $input['StartDate'], $input['EndDate']);
+            $routines = $this->resolveRows($rows, (int) $input['DepartmentID'], (int) $input['BatchID'], $input['StartDate'], $input['EndDate']);
         } catch (\RuntimeException $exception) {
             return back()->withInput()->withErrors(['routine_file' => $exception->getMessage()]);
         }
@@ -188,11 +188,11 @@ class RoutineImportController extends Controller
             }
         });
 
-        return redirect()->route('roster.assignments.index', ['month' => Carbon::parse($input['StartDate'])->format('Y-m')])
+        return redirect()->route($request->user()->hasPermission('routine.view') ? 'roster.assignments.index' : 'roster.assignments.import.create', $request->user()->hasPermission('routine.view') ? ['month' => Carbon::parse($input['StartDate'])->format('Y-m')] : [])
             ->with('success', count($routines).' routine row(s) imported for '.$batch->BatchName.'.');
     }
 
-    private function resolveRows(array $rows, int $departmentId, string $startDate, string $endDate): array
+    private function resolveRows(array $rows, int $departmentId, int $batchId, string $startDate, string $endDate): array
     {
         $required = ['day', 'in time', 'out time', 'subject code', 'teacher code', 'room number'];
         if (!$rows) throw new \RuntimeException('The Excel file has no data rows.');
@@ -251,7 +251,7 @@ class RoutineImportController extends Controller
             $group = null;
             if ($groupName !== '') {
                 if (($subject->SubjectType ?? 'Theory') !== 'Lab') throw new \RuntimeException("Row {$line}: Group can only be selected for a lab subject.");
-                $group = DB::table('tblSubjectGroup')->where('Status', 1)->whereRaw('LOWER(SubjectGroupName) = ?', [strtolower($groupName)])->first();
+                $group = DB::table('tblSubjectGroup')->where('Status', 1)->where('DepartmentID', $departmentId)->where('BatchID', $batchId)->whereRaw('LOWER(SubjectGroupName) = ?', [strtolower($groupName)])->first();
                 if (!$group) throw new \RuntimeException("Row {$line}: group '{$groupName}' was not found or is inactive.");
             }
             if ($teachers->isEmpty()) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' was not found or is inactive.");

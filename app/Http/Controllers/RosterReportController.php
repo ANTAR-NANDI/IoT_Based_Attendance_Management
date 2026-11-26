@@ -11,29 +11,27 @@ class RosterReportController extends Controller
 {
     public function index(Request $request)
     {
-        $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'role' => ['nullable', 'string']]);
+        $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'RosterPersonIDs' => ['nullable', 'array'], 'RosterPersonIDs.*' => ['integer', 'exists:tblRosterPerson,RosterPersonID']]);
         $fromDate = $request->input('from_date', now()->toDateString());
         $toDate = $request->input('to_date', $fromDate);
-        $rows = $this->attendanceRows($fromDate, $toDate, function ($query) use ($request) {
-            if ($request->filled('role')) $query->where('p.RoleName', $request->role);
-        });
+        $personIds = collect($request->input('RosterPersonIDs', []))->map(fn ($id) => (int) $id)->unique()->values();
+        $rows = $personIds->isNotEmpty() ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all())) : collect();
         $summary = $this->summaryFor($rows);
 
-        $roles = DB::table('tblRosterPerson')->distinct()->orderBy('RoleName')->pluck('RoleName');
-        return view('roster.reports.index', compact('rows', 'summary', 'fromDate', 'toDate', 'roles'));
+        $people = DB::table('tblRosterPerson')->orderBy('PersonName')->get(['RosterPersonID', 'PersonName', 'EmployeeCode', 'RoleName', 'Status']);
+        return view('roster.reports.index', compact('rows', 'summary', 'fromDate', 'toDate', 'people', 'personIds'));
     }
 
     public function exportPdf(Request $request)
     {
-        $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'role' => ['nullable', 'string']]);
+        $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'RosterPersonIDs' => ['required', 'array', 'min:1'], 'RosterPersonIDs.*' => ['integer', 'exists:tblRosterPerson,RosterPersonID']]);
         $fromDate = $request->input('from_date', now()->toDateString());
         $toDate = $request->input('to_date', $fromDate);
-        $rows = $this->attendanceRows($fromDate, $toDate, function ($query) use ($request) {
-            if ($request->filled('role')) $query->where('p.RoleName', $request->role);
-        });
+        $personIds = collect($request->input('RosterPersonIDs'))->map(fn ($id) => (int) $id)->unique()->values();
+        $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()));
         $summary = $this->summaryFor($rows);
-        $role = $request->input('role', 'All roles');
-        return Pdf::loadView('roster.reports.pdf', compact('rows', 'summary', 'fromDate', 'toDate', 'role'))
+        $selectedPeople = DB::table('tblRosterPerson')->whereIn('RosterPersonID', $personIds->all())->orderBy('PersonName')->get(['PersonName', 'EmployeeCode']);
+        return Pdf::loadView('roster.reports.pdf', compact('rows', 'summary', 'fromDate', 'toDate', 'selectedPeople'))
             ->setPaper('a4', 'landscape')
             ->download("roster-attendance-{$fromDate}-to-{$toDate}.pdf");
     }
@@ -41,7 +39,7 @@ class RosterReportController extends Controller
     protected function summaryFor($rows)
     {
         return $rows->reject(fn ($row) => $row['Status'] === 'Holiday')
-            ->groupBy(fn ($row) => $row['RoleName'].'|'.$row['PersonName'])->map(function ($items) {
+            ->groupBy('RosterPersonID')->map(function ($items) {
             return [
                 'RoleName' => $items->first()['RoleName'], 'PersonName' => $items->first()['PersonName'],
                 'Scheduled' => $items->count(), 'Present' => $items->where('Status', 'Present')->count(),
@@ -62,9 +60,11 @@ class RosterReportController extends Controller
             ->leftJoin('tblDevice as d', 'ra.DeviceID', '=', 'd.DeviceID')
             ->leftJoin('tblDepartment as dept', 'ra.DepartmentID', '=', 'dept.DepartmentID')
             ->leftJoin('tblBatch as batch', 'ra.BatchID', '=', 'batch.BatchID')
+            ->leftJoin('tblAcademicSection as academicSection', 'ra.AcademicSectionID', '=', 'academicSection.AcademicSectionID')
+            ->leftJoin('tblSubjectGroup as subjectGroup', 'ra.SubjectGroupID', '=', 'subjectGroup.SubjectGroupID')
             ->leftJoin('tblSubject as subject', 'ra.SubjectID', '=', 'subject.SubjectID')
             ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
-            ->select('ra.*', 'p.PersonName', 'p.RoleName', 'p.CampusRole', 'p.ZKUserID', 'proxy.PersonName as ProxyPersonName', 'proxy.ZKUserID as ProxyZKUserID', 'l.LocationName', 'd.DeviceName', 'dept.DepartmentName as AcademicDepartmentName', 'batch.BatchName', 'batch.Session as AcademicSession', 'batch.Semester as AcademicSemester', 'subject.Code as SubjectCode', 'subject.SubjectName', 'subject.SubjectSectionID', 'section.SubjectSectionName as SubjectSection')
+            ->select('ra.*', 'p.PersonName', 'p.RoleName', 'p.CampusRole', 'p.ZKUserID', 'proxy.PersonName as ProxyPersonName', 'proxy.ZKUserID as ProxyZKUserID', 'l.LocationName', 'd.DeviceName', 'dept.DepartmentName as AcademicDepartmentName', 'batch.BatchName', 'batch.Session as AcademicSession', 'batch.Semester as AcademicSemester', 'academicSection.AcademicSectionName', 'subjectGroup.SubjectGroupName', 'subject.Code as SubjectCode', 'subject.SubjectName', 'subject.SubjectSectionID', 'section.SubjectSectionName as SubjectSection')
             ->whereBetween('ra.RosterDate', [$fromDate, $toDate])->where('ra.Status', 'Active');
         if ($filter) $filter($query);
         $assignments = $query->orderBy('ra.RosterDate')->orderBy('ra.StartTime')->get();
@@ -107,6 +107,9 @@ class RosterReportController extends Controller
         $exitClose = $end->copy()->addMinutes($grace->ExitLateMinutes)->endOfMinute();
         $deviceLogs = ($logs->get($a->DeviceID) ?? collect())->filter(fn ($log) => Carbon::parse($log->PunchTime)->betweenIncluded($entryOpen, $exitClose))->values();
         $result = ['RosterAssignmentID' => $a->RosterAssignmentID, 'MakeupOfRosterAssignmentID' => $a->MakeupOfRosterAssignmentID, 'RosterDate' => $a->RosterDate, 'RosterPersonID' => $a->RosterPersonID, 'RosterLocationID' => $a->RosterLocationID, 'DepartmentID' => $a->DepartmentID, 'BatchID' => $a->BatchID, 'SubjectID' => $a->SubjectID, 'SubjectSectionID' => $a->SubjectSectionID, 'PersonName' => $a->PersonName, 'RoleName' => $a->RoleName, 'ProxyPersonName' => $a->ProxyPersonName, 'LocationName' => $a->LocationName, 'DeviceName' => $a->DeviceName, 'AcademicDepartmentName' => $a->AcademicDepartmentName, 'BatchName' => $a->BatchName, 'AcademicSession' => $a->AcademicSession, 'AcademicSemester' => $a->AcademicSemester, 'SubjectCode' => $a->SubjectCode, 'SubjectName' => $a->SubjectName, 'SubjectSection' => $a->SubjectSection, 'AssignmentType' => $a->AssignmentType, 'Start' => $start->format('h:i A'), 'End' => $end->format('H:i A'), 'StartRaw' => $start->format('H:i:s'), 'EndRaw' => $end->format('H:i:s'), 'CheckIn' => null, 'CheckOut' => null, 'ActualPerson' => null, 'Status' => $holidayName ? 'Holiday' : (now()->lt($start) ? 'Upcoming' : (now()->lte($entryClose) ? 'Running' : 'Absent')), 'HolidayName' => $holidayName, 'ScheduledMinutes' => $holidayName ? 0 : $start->diffInMinutes($end), 'ActualMinutes' => 0, 'ShortMinutes' => $holidayName ? 0 : $start->diffInMinutes($end), 'LateMinutes' => null, 'EarlyOutMinutes' => null, 'EarlyOutSeconds' => null];
+        $importedSection = collect(explode(' | ', $a->Remarks ?? ''))->first(fn ($part) => str_starts_with($part, 'Section '));
+        $result['AcademicSectionName'] = $a->AcademicSectionName ?: ($importedSection ? substr($importedSection, 8) : null);
+        $result['SubjectGroupName'] = $a->SubjectGroupName;
         if ($holidayName) return $result;
         foreach ([['zk' => $a->ZKUserID, 'name' => $a->PersonName, 'proxy' => false], ['zk' => $a->ProxyZKUserID, 'name' => $a->ProxyPersonName, 'proxy' => true]] as $candidate) {
             if (!$candidate['zk']) continue;

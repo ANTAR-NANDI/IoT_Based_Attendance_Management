@@ -37,7 +37,7 @@
             </div>
             <div class="self-end">
                 <button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">View room report</button>
-                @if($selectedLocations->isNotEmpty())
+                @if($selectedLocations->isNotEmpty() && auth()->user()->hasPermission('report.export'))
                     <button type="button" id="pdf-preview-button" class="ml-2 rounded-lg bg-red-600 px-5 py-2 text-white">Preview / Print PDF</button>
                 @endif
             </div>

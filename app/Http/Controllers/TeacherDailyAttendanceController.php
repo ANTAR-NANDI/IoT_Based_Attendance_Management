@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\DailyPunches;
 
 class TeacherDailyAttendanceController extends Controller
 {
@@ -43,6 +44,8 @@ class TeacherDailyAttendanceController extends Controller
             ->orderBy('PunchTime')
             ->get(['EmployeeID', 'PunchTime'])
             ->groupBy(fn ($punch) => (string) $punch->EmployeeID);
+        $previousDate = Carbon::parse($date)->subDay()->toDateString();
+        $previousPunches = DailyPunches::lastOnDate($people, $previousDate);
         $corrections = DB::table('tblTeacherAttendanceCorrection as c')
             ->join('users as u', 'c.CorrectedByUserID', '=', 'u.id')
             ->where('c.AttendanceDate', $date)
@@ -52,7 +55,7 @@ class TeacherDailyAttendanceController extends Controller
             ->keyBy('RosterPersonID');
         $isFutureWindow = $date === now()->toDateString() && now()->lessThanOrEqualTo($deadline);
 
-        $rows = $people->map(function ($person) use ($punchesByZktId, $corrections, $deadline, $isFutureWindow) {
+        $rows = $people->map(function ($person) use ($punchesByZktId, $corrections, $deadline, $isFutureWindow, $previousPunches, $previousDate) {
             $punches = $person->ZKUserID ? ($punchesByZktId->get((string) $person->ZKUserID) ?? collect()) : collect();
             $firstPunch = $punches->first();
             $lastPunch = $punches->count() > 1 ? $punches->last() : null;
@@ -73,6 +76,8 @@ class TeacherDailyAttendanceController extends Controller
                 'ZKUserID' => $person->ZKUserID,
                 'OriginalFirstIn' => $firstTime?->format('h:i A'),
                 'OriginalLastOut' => $lastTime?->format('h:i A'),
+                'PreviousLastPunch' => $previousPunches->get(DailyPunches::biometricKey($person->ZKUserID))?->LastPunch,
+                'PreviousPunchDate' => $previousDate,
                 'FirstIn' => $effectiveFirst?->format('h:i A'),
                 'LastOut' => $effectiveLast?->format('h:i A'),
                 'FirstInValue' => $effectiveFirst?->format('H:i'),
@@ -114,13 +119,14 @@ class TeacherDailyAttendanceController extends Controller
             : collect();
         $originalFirst = $punches->first() ? Carbon::parse($punches->first()->PunchTime)->format('H:i:s') : null;
         $originalLast = $punches->count() > 1 ? Carbon::parse($punches->last()->PunchTime)->format('H:i:s') : null;
-        DB::table('tblTeacherAttendanceCorrection')->insert([
+        $correctionId = DB::table('tblTeacherAttendanceCorrection')->insertGetId([
             'RosterPersonID' => $personId, 'AttendanceDate' => $data['AttendanceDate'],
             'OriginalFirstIn' => $originalFirst, 'OriginalLastOut' => $originalLast,
             'CorrectedFirstIn' => $data['CorrectedFirstIn'], 'CorrectedLastOut' => $data['CorrectedLastOut'],
             'Reason' => $data['Reason'], 'CorrectedByUserID' => $request->user()->id,
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        $request->attributes->set('activity_record_id', $correctionId);
         return back()->with('success', 'Teacher attendance correction saved. The original device punches remain in the audit record.');
     }
 

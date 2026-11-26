@@ -46,13 +46,26 @@ Route::middleware('guest')->group(function () {
 
 Route::middleware('auth')->group(function () {
     Route::get('/my-profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::put('/my-profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::put('/my-profile', [ProfileController::class, 'update'])->middleware('activity')->name('profile.update');
     Route::get('/my-attendance', [EmployeeAttendanceController::class, 'index'])->middleware('role:employee')->name('employee.attendance');
-    Route::get('/my-attendance/report', [EmployeeAttendanceController::class, 'report'])->middleware('role:employee')->name('employee.attendance.report');
-    Route::get('/my-attendance/pdf', [EmployeeAttendanceController::class, 'exportPdf'])->middleware('role:employee')->name('employee.attendance.pdf');
+    Route::get('/my-attendance/report', [EmployeeAttendanceController::class, 'report'])->middleware(['role:employee', 'activity'])->name('employee.attendance.report');
+    Route::get('/my-attendance/pdf', [EmployeeAttendanceController::class, 'exportPdf'])->middleware(['role:employee', 'activity'])->name('employee.attendance.pdf');
 
-    Route::middleware('role:admin,superadmin')->group(function () {
+    Route::middleware(['activity', 'route.permission'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/activity-log', [\App\Http\Controllers\ActivityLogController::class, 'index'])->name('activity.index');
+    Route::get('/dashboard/activity-log/export', [\App\Http\Controllers\ActivityLogController::class, 'export'])->name('activity.export');
+    Route::get('/dashboard/activity-log/{id}', [\App\Http\Controllers\ActivityLogController::class, 'show'])->name('activity.show');
+    Route::get('/dashboard/access', [\App\Http\Controllers\PermissionManagementController::class, 'index'])->name('permissions.index');
+    Route::get('/dashboard/access/roles/create', [\App\Http\Controllers\PermissionManagementController::class, 'createRole'])->name('permissions.roles.create');
+    Route::post('/dashboard/access/roles', [\App\Http\Controllers\PermissionManagementController::class, 'storeRole'])->name('permissions.roles.store');
+    Route::get('/dashboard/access/roles/{id}/edit', [\App\Http\Controllers\PermissionManagementController::class, 'editRole'])->name('permissions.roles.edit');
+    Route::put('/dashboard/access/roles/{id}', [\App\Http\Controllers\PermissionManagementController::class, 'updateRole'])->name('permissions.roles.update');
+    Route::delete('/dashboard/access/roles/{id}', [\App\Http\Controllers\PermissionManagementController::class, 'deleteRole'])->name('permissions.roles.destroy');
+    Route::get('/dashboard/access/users/{id}/edit', [\App\Http\Controllers\PermissionManagementController::class, 'editUser'])->name('permissions.users.edit');
+    Route::put('/dashboard/access/users/{id}', [\App\Http\Controllers\PermissionManagementController::class, 'updateUser'])->name('permissions.users.update');
+    Route::get('/dashboard/details/{category}', [DashboardController::class, 'details'])->name('dashboard.details');
+    Route::get('/dashboard/id-search', [DashboardController::class, 'searchId'])->name('dashboard.id-search');
     Route::get('dashboard/campus-attendance/settings', [CampusAttendanceController::class, 'settings'])->name('campus-attendance.settings');
     Route::put('dashboard/campus-attendance/settings', [CampusAttendanceController::class, 'updateSettings'])->name('campus-attendance.settings.update');
     Route::get('dashboard/reports/campus-attendance', [CampusAttendanceController::class, 'report'])->name('campus-attendance.report');
@@ -87,6 +100,7 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/roster/settings', [RosterSettingController::class, 'edit'])->name('roster.settings.edit');
     Route::put('dashboard/roster/settings', [RosterSettingController::class, 'update'])->name('roster.settings.update');
     Route::resource('dashboard/roster/assignments', RosterAssignmentController::class)->except('show')->names('roster.assignments');
+    Route::resource('dashboard/makeup-classes', \App\Http\Controllers\MakeupClassController::class)->names('makeup-classes');
     Route::get('dashboard/roster/assignments/multiple/create', [RosterAssignmentController::class, 'createMultiple'])->name('roster.assignments.create-multiple');
     Route::post('dashboard/roster/assignments/multiple', [RosterAssignmentController::class, 'storeMultiple'])->name('roster.assignments.store-multiple');
     Route::get('dashboard/roster/assignments/import', [RoutineImportController::class, 'create'])->name('roster.assignments.import.create');
@@ -103,7 +117,10 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/reports/teacher-monthly', [TeacherMonthlyReportController::class, 'index'])->name('reports.teacher-monthly');
     Route::get('dashboard/reports/employee-movement-attendance', [EmployeeMovementAttendanceController::class, 'index'])->name('reports.employee-movement-attendance');
     Route::get('dashboard/reports/morning-yesterday-out', [\App\Http\Controllers\MorningYesterdayOutReportController::class, 'index'])->name('reports.morning-yesterday-out');
+    Route::get('dashboard/reports/first-last-punch', [\App\Http\Controllers\FirstLastPunchReportController::class, 'index'])->name('reports.first-last-punch');
+    Route::get('dashboard/reports/first-last-punch/csv', [\App\Http\Controllers\FirstLastPunchReportController::class, 'export'])->name('reports.first-last-punch.csv');
     Route::get('dashboard/reports/teacher-class-load', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'index'])->name('reports.teacher-class-load');
+    Route::get('dashboard/reports/teacher-class-load/subjects', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'subjects'])->name('reports.teacher-class-load.subjects');
     Route::get('dashboard/reports/teacher-class-load/pdf', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'exportPdf'])->name('reports.teacher-class-load.pdf');
     Route::get('dashboard/reports/subject-routine', [\App\Http\Controllers\SubjectRoutineReportController::class, 'index'])->name('reports.subject-routine');
     Route::get('dashboard/reports/subject-routine/pdf', [\App\Http\Controllers\SubjectRoutineReportController::class, 'exportPdf'])->name('reports.subject-routine.pdf');

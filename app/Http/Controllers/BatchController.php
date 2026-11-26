@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class BatchController extends Controller
 {
@@ -17,6 +19,9 @@ class BatchController extends Controller
             ->leftJoin('tblDepartment as d', 'b.DepartmentID', '=', 'd.DepartmentID')
             ->select('b.*', 'd.DepartmentName');
 
+        $request->validate(['department_id' => ['nullable', 'exists:tblDepartment,DepartmentID']]);
+        if ($request->filled('department_id')) $query->where('b.DepartmentID', $request->department_id);
+
         if ($request->filled('search')) {
 
             $query->where(function ($q) use ($request) {
@@ -28,9 +33,10 @@ class BatchController extends Controller
 
         $batches = $query
             ->orderByDesc('b.BatchID')
-            ->paginate(20);
+            ->paginate(20)->withQueryString();
 
-        return view('batches.index', compact('batches'));
+        $departments = DB::table('tblDepartment')->orderBy('DepartmentName')->get(['DepartmentID', 'DepartmentName']);
+        return view('batches.index', compact('batches', 'departments'));
     }
 
     /**
@@ -46,9 +52,10 @@ class BatchController extends Controller
      */
     public function store(Request $request)
     {
+        $request->merge(['BatchName' => trim((string) $request->input('BatchName'))]);
         $request->validate([
 
-            'BatchName' => 'required|max:100',
+            'BatchName' => ['required', 'string', 'max:100', Rule::unique('tblBatch', 'BatchName')->where('DepartmentID', $request->DepartmentID)],
 
             'DepartmentID' => 'required|exists:tblDepartment,DepartmentID',
 
@@ -107,13 +114,20 @@ class BatchController extends Controller
      */
     public function update(Request $request, $id)
     {
+        $batch = DB::table('tblBatch')->where('BatchID', $id)->first();
+        abort_unless($batch, 404);
+        $request->merge(['BatchName' => trim((string) $request->input('BatchName'))]);
         $request->validate([
 
-            'BatchName' => 'required|max:100',
+            'BatchName' => ['required', 'string', 'max:100', Rule::unique('tblBatch', 'BatchName')->where('DepartmentID', $request->DepartmentID)->ignore($id, 'BatchID')],
 
             'DepartmentID' => 'required|exists:tblDepartment,DepartmentID',
 
         ]);
+
+        if ($batch->DepartmentID !== null && (int) $batch->DepartmentID !== (int) $request->DepartmentID) {
+            throw ValidationException::withMessages(['DepartmentID' => 'An existing batch cannot be moved to another department. Create a separate batch instead.']);
+        }
 
         try {
 

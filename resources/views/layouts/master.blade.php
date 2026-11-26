@@ -145,6 +145,7 @@
 @endauth
 
 @stack('scripts')
+@include('partials.permission-controls')
 
 </body>
 </html>

@@ -6,9 +6,12 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use App\Support\PermissionCatalog;
+use Illuminate\Support\Facades\DB;
 
 class User extends Authenticatable
 {
+    private ?array $cachedAccessRolePermissions = null;
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory, Notifiable;
 
@@ -56,5 +59,19 @@ class User extends Authenticatable
     public function isSuperAdmin(): bool
     {
         return $this->role === 'superadmin';
+    }
+
+    public function hasPermission(string $permission): bool
+    {
+        if (!in_array($permission, PermissionCatalog::keys(), true)) return false;
+        if ($this->isSuperAdmin()) return true;
+        $overrides = json_decode($this->permission_overrides ?? '{}', true) ?: [];
+        if (array_key_exists($permission, $overrides)) return $overrides[$permission] === true;
+        if (!$this->access_role_id) return false;
+        if ($this->cachedAccessRolePermissions === null) {
+            $permissions = DB::table('access_roles')->where('id', $this->access_role_id)->value('permissions');
+            $this->cachedAccessRolePermissions = json_decode($permissions ?? '[]', true) ?: [];
+        }
+        return in_array($permission, $this->cachedAccessRolePermissions, true);
     }
 }
