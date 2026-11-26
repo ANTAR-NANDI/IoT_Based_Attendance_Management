@@ -102,6 +102,7 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/reports/teacher-attendance/pdf', [RosterTeacherReportController::class, 'exportPdf'])->name('reports.teacher-attendance.pdf');
     Route::get('dashboard/reports/teacher-monthly', [TeacherMonthlyReportController::class, 'index'])->name('reports.teacher-monthly');
     Route::get('dashboard/reports/employee-movement-attendance', [EmployeeMovementAttendanceController::class, 'index'])->name('reports.employee-movement-attendance');
+    Route::get('dashboard/reports/morning-yesterday-out', [\App\Http\Controllers\MorningYesterdayOutReportController::class, 'index'])->name('reports.morning-yesterday-out');
     Route::get('dashboard/reports/teacher-class-load', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'index'])->name('reports.teacher-class-load');
     Route::get('dashboard/reports/teacher-class-load/pdf', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'exportPdf'])->name('reports.teacher-class-load.pdf');
     Route::get('dashboard/reports/subject-routine', [\App\Http\Controllers\SubjectRoutineReportController::class, 'index'])->name('reports.subject-routine');

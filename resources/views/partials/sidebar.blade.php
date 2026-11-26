@@ -24,6 +24,7 @@
             ['route' => 'holidays.index', 'label' => 'Holiday Management'],
             // ['route' => 'roster.rotation.create', 'label' => 'Security Guard Rotation'],
             ['heading' => 'Reports'],
+            ['route' => 'reports.morning-yesterday-out', 'label' => 'Today Morning & Yesterday Out'],
             ['route' => 'reports.roster-attendance', 'label' => 'Roster Attendance Report'],
             ['route' => 'campus-attendance.report', 'label' => 'Daily Campus Attendance'],
             ['route' => 'reports.teacher-daily-attendance', 'label' => 'Teacher Daily Attendance'],
