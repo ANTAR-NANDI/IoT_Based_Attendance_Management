@@ -58,11 +58,12 @@ class FirstLastPunchReportTest extends TestCase
         $rows = $this->report(['from_date' => '2026-11-26', 'to_date' => '2026-11-26']);
         $this->assertCount(2, $rows);
         $faculty = $rows->firstWhere('name', 'Faculty One');
-        $this->assertSame('09:05:00', $faculty['first']);
-        $this->assertSame('09:05:00', $faculty['last']);
+        $this->assertSame('09:05:00 AM', $faculty['first']);
+        $this->assertSame('09:05:00 AM', $faculty['last']);
         $this->assertNull($faculty['elapsed']);
         $this->assertSame('Present', $faculty['status']);
         $staff = $rows->firstWhere('name', 'Staff Two');
+        $this->assertSame('05:00:00 PM', $staff['last']);
         $this->assertSame(460, $staff['elapsed']);
         $this->assertSame('Confirmed Present', $staff['status']);
         $this->assertSame(['Staff Two'], $this->report(['from_date' => '2026-11-26', 'to_date' => '2026-11-26', 'type' => 'Staff', 'search' => 'E-2'])->pluck('name')->all());
@@ -85,6 +86,7 @@ class FirstLastPunchReportTest extends TestCase
         $response->sendContent();
         $csv = ob_get_clean();
         $this->assertStringContainsString('Staff Two', $csv);
+        $this->assertStringContainsString('05:00:00 PM', $csv);
         $this->assertStringNotContainsString('Faculty One', $csv);
         $this->assertStringNotContainsString('Student', $csv);
     }

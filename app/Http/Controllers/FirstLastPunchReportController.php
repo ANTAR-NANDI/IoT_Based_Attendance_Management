@@ -79,6 +79,6 @@ class FirstLastPunchReportController extends Controller
         $approval = $data['approvals']->get($person->RosterPersonID.'|'.$punch->AttendanceDate);
         $status = $first->lessThanOrEqualTo($deadline) ? 'Present' : 'Late - Absent';
         if ($status === 'Late - Absent' && $approval) $status = $approval->IsApproved ? 'Confirmed Present' : 'Absent (Not Approved)';
-        return ['code' => $person->EmployeeCode, 'biometric' => $person->ZKUserID, 'name' => $person->PersonName, 'department' => $person->DepartmentName, 'designation' => $person->DesignationName, 'type' => $person->CampusRole === 'Staff' ? 'Employee' : 'Faculty', 'date' => $punch->AttendanceDate, 'first' => $first->format('H:i:s'), 'last' => $last->format('H:i:s'), 'elapsed' => $punch->PunchCount > 1 ? (int) $first->diffInMinutes($last) : null, 'status' => $status];
+        return ['code' => $person->EmployeeCode, 'biometric' => $person->ZKUserID, 'name' => $person->PersonName, 'department' => $person->DepartmentName, 'designation' => $person->DesignationName, 'type' => $person->CampusRole === 'Staff' ? 'Employee' : 'Faculty', 'date' => $punch->AttendanceDate, 'first' => $first->format('h:i:s A'), 'last' => $last->format('h:i:s A'), 'elapsed' => $punch->PunchCount > 1 ? (int) $first->diffInMinutes($last) : null, 'status' => $status];
     }
 }
