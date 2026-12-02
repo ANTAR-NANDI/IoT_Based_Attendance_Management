@@ -37,6 +37,7 @@ class PermissionCatalog
         if (Str::is('dashboard.*', $name)) return 'dashboard.details';
         if ($name === 'campus-attendance.approval') return 'attendance.update';
         if ($name === 'reports.teacher-daily-attendance.corrections.store') return 'attendance.edit';
+        if (Str::is('makeup-classes.import.*', $name)) return 'makeup.add';
         if (Str::is('*.import.template', $name)) return match (true) {
             Str::is('roster.assignments.*', $name) => 'routine.upload',
             Str::is('roster.people.*', $name) => 'employee.upload',
@@ -44,10 +45,10 @@ class PermissionCatalog
         };
         if (Str::is('roster.assignments.import.*', $name)) return 'routine.upload';
         if (Str::is('roster.people.import.*', $name)) return 'employee.upload';
-        if (in_array($name, ['reports.roster-attendance.pdf', 'reports.teacher-class-load.pdf', 'reports.subject-routine.pdf', 'reports.teacher-exceptions.pdf', 'reports.first-last-punch.csv'], true)) return 'report.download';
+        if (in_array($name, ['reports.roster-attendance.pdf', 'reports.teacher-class-load.pdf', 'reports.subject-routine.pdf', 'reports.teacher-exceptions.pdf', 'reports.first-last-punch.csv', 'reports.makeup-classes.csv'], true)) return 'report.download';
         if (in_array($name, ['reports.room-attendance.pdf', 'reports.teacher-attendance.pdf', 'reports.teacher-daily-attendance.pdf'], true)) return 'report.export';
         if (in_array($name, ['campus-attendance.report', 'reports.teacher-daily-attendance', 'reports.employee-movement-attendance', 'reports.morning-yesterday-out', 'reports.first-last-punch'], true)) return 'attendance.view';
-        if (in_array($name, ['reports.roster-attendance', 'reports.room-attendance', 'reports.teacher-attendance', 'reports.teacher-monthly', 'reports.teacher-class-load', 'reports.teacher-class-load.subjects', 'reports.subject-routine', 'reports.teacher-exceptions', 'roster.people.statistics'], true)) return 'report.view';
+        if (in_array($name, ['reports.roster-attendance', 'reports.room-attendance', 'reports.teacher-attendance', 'reports.teacher-monthly', 'reports.teacher-class-load', 'reports.teacher-class-load.subjects', 'reports.subject-routine', 'reports.teacher-exceptions', 'reports.makeup-classes', 'roster.people.statistics'], true)) return 'report.view';
         if (Str::is('makeup-classes.*', $name)) return self::resourceAction($name, 'makeup');
         if (Str::is('holidays.*', $name)) return $name === 'holidays.weekly-settings.update' ? 'holiday.edit' : self::resourceAction($name, 'holiday');
         if (Str::is('roster.people.*', $name)) return self::resourceAction($name, 'employee');

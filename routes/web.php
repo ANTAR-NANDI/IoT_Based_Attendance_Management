@@ -100,6 +100,9 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/roster/settings', [RosterSettingController::class, 'edit'])->name('roster.settings.edit');
     Route::put('dashboard/roster/settings', [RosterSettingController::class, 'update'])->name('roster.settings.update');
     Route::resource('dashboard/roster/assignments', RosterAssignmentController::class)->except('show')->names('roster.assignments');
+    Route::get('dashboard/makeup-classes/import', [\App\Http\Controllers\MakeupClassImportController::class, 'create'])->name('makeup-classes.import.create');
+    Route::get('dashboard/makeup-classes/import/template', [\App\Http\Controllers\MakeupClassImportController::class, 'template'])->name('makeup-classes.import.template');
+    Route::post('dashboard/makeup-classes/import', [\App\Http\Controllers\MakeupClassImportController::class, 'store'])->name('makeup-classes.import.store');
     Route::resource('dashboard/makeup-classes', \App\Http\Controllers\MakeupClassController::class)->names('makeup-classes');
     Route::get('dashboard/roster/assignments/multiple/create', [RosterAssignmentController::class, 'createMultiple'])->name('roster.assignments.create-multiple');
     Route::post('dashboard/roster/assignments/multiple', [RosterAssignmentController::class, 'storeMultiple'])->name('roster.assignments.store-multiple');
@@ -119,6 +122,8 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/reports/morning-yesterday-out', [\App\Http\Controllers\MorningYesterdayOutReportController::class, 'index'])->name('reports.morning-yesterday-out');
     Route::get('dashboard/reports/first-last-punch', [\App\Http\Controllers\FirstLastPunchReportController::class, 'index'])->name('reports.first-last-punch');
     Route::get('dashboard/reports/first-last-punch/csv', [\App\Http\Controllers\FirstLastPunchReportController::class, 'export'])->name('reports.first-last-punch.csv');
+    Route::get('dashboard/reports/makeup-classes', [\App\Http\Controllers\MakeupClassReportController::class, 'index'])->name('reports.makeup-classes');
+    Route::get('dashboard/reports/makeup-classes/csv', [\App\Http\Controllers\MakeupClassReportController::class, 'export'])->name('reports.makeup-classes.csv');
     Route::get('dashboard/reports/teacher-class-load', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'index'])->name('reports.teacher-class-load');
     Route::get('dashboard/reports/teacher-class-load/subjects', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'subjects'])->name('reports.teacher-class-load.subjects');
     Route::get('dashboard/reports/teacher-class-load/pdf', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'exportPdf'])->name('reports.teacher-class-load.pdf');

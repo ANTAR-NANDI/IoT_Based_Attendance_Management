@@ -287,7 +287,7 @@ class RoutineImportController extends Controller
         try { return Carbon::parse(trim((string) $value))->format('H:i'); } catch (\Throwable) { return null; }
     }
 
-    private function readRows(string $path, string $extension): array
+    public function readRows(string $path, string $extension, bool $preserveRowNumbers = false): array
     {
         if (strtolower($extension) === 'csv') return array_map('str_getcsv', file($path, FILE_IGNORE_NEW_LINES));
         if (!class_exists(\ZipArchive::class)) throw new \RuntimeException('Excel imports need the PHP ZIP extension. Upload a CSV file instead.');
@@ -330,7 +330,10 @@ class RoutineImportController extends Controller
                     default => $rawValue,
                 };
             }
-            $rows[] = $row ? array_values(array_replace(array_fill(0, max(array_keys($row)) + 1, ''), $row)) : [];
+            $values = $row ? array_values(array_replace(array_fill(0, max(array_keys($row)) + 1, ''), $row)) : [];
+            $rowNumber = (int) $sheetRow->attributes()['r'];
+            if ($preserveRowNumbers && $rowNumber > 0) $rows[$rowNumber] = $values;
+            else $rows[] = $values;
         }
         return $rows;
     }

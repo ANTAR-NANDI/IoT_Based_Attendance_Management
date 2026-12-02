@@ -1,0 +1,11 @@
+@extends('layouts.master')
+@section('content')
+<div class="mx-auto max-w-4xl space-y-6">
+    <div class="flex flex-wrap items-start justify-between gap-3"><div><h1 class="text-2xl font-bold">Import Makeup Classes</h1><p class="text-sm text-slate-500">Add multiple makeup classes from an Excel or CSV file.</p></div><a href="{{ route('makeup-classes.index') }}" class="rounded bg-slate-700 px-4 py-2 text-white">Back</a></div>
+    <div class="rounded-xl border bg-white p-6"><a href="{{ route('makeup-classes.import.template') }}" class="inline-flex rounded bg-indigo-600 px-4 py-2 text-white">Download Excel template</a><p class="mt-3 text-sm text-slate-600">Enter one class per row on the first sheet. Select faculty, department, batch, subject, section, group and room from the Excel dropdowns. Excel fills the adjacent code or ID column from the reference tabs. Section and group are optional. Dropdowns show all available choices; choose a batch, subject, section and group belonging to the selected department and batch. The import checks these relationships.</p><p class="mt-2 text-sm text-slate-600">Enter dates as YYYY-MM-DD or DD/MM/YYYY and times as 09:30 or 2:30 PM. Keep faculty codes as text, including leading zeros. The room must have an active attendance device. Download a fresh template when reference data changes.</p><p class="mt-2 text-sm text-slate-600">Imported classes are standalone makeup entries; they are not automatically linked to an original missed class. If any row is invalid or conflicts with another class, no rows are saved.</p></div>
+    <form method="POST" action="{{ route('makeup-classes.import.store') }}" enctype="multipart/form-data" class="rounded-xl border bg-white p-6">@csrf
+        <label for="makeup-file" class="font-semibold">Makeup class Excel or CSV file *</label><input id="makeup-file" required type="file" name="makeup_file" accept=".xlsx,.csv" class="mt-2 block w-full rounded border p-2"><p class="mt-2 text-xs text-slate-500">Maximum 5 MB and 1,000 class rows. Uploading validates every row before saving.</p>
+        <div class="mt-6 text-right"><button class="rounded bg-green-600 px-5 py-2 text-white">Validate and import</button></div>
+    </form>
+</div>
+@endsection

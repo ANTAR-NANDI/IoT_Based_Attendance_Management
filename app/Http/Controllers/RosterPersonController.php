@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
+use App\Support\DailyPunches;
+use Illuminate\Database\QueryException;
 
 class RosterPersonController extends Controller
 {
@@ -53,6 +55,42 @@ class RosterPersonController extends Controller
             $this->saveEmployeeAccount($request, $id);
         });
         return redirect()->route('roster.people.index')->with('success', 'Roster person updated.');
+    }
+
+    public function destroy(Request $request, int $id)
+    {
+        try {
+            $reason = DB::transaction(function () use ($id) {
+                $person = DB::table('tblRosterPerson')->where('RosterPersonID', $id)->lockForUpdate()->first();
+                abort_unless($person, 404);
+                if (!in_array($person->CampusRole, ['Faculty', 'Staff'], true)) {
+                    return 'Only faculty and employee records can be deleted here.';
+                }
+                if (DB::table('users')->where('RosterPersonID', $id)->exists()) {
+                    return 'This employee has a linked login account. Keep the record inactive until the account is handled.';
+                }
+                if (DB::table('tblRosterAssignment')->where(fn ($query) => $query->where('RosterPersonID', $id)->orWhere('ProxyPersonID', $id))->exists()) {
+                    return 'This employee is referenced by roster duties. Keep the record inactive to preserve those duties.';
+                }
+                if (DB::table('tblTeacherAttendanceCorrection')->where('RosterPersonID', $id)->exists() || DB::table('tblCampusAttendanceApproval')->where('RosterPersonID', $id)->exists()) {
+                    return 'This employee has attendance corrections or approvals. Keep the record inactive to preserve attendance history.';
+                }
+                $biometricId = DailyPunches::biometricKey($person->ZKUserID);
+                if ($biometricId !== null && DB::table('tblAttendanceLog')->where('EmployeeID', $biometricId)->exists()) {
+                    return 'This employee has biometric attendance records. Keep the record inactive to preserve attendance history.';
+                }
+                if ($person->SourceTeacherID && DB::table('tblTeacher')->where('TeacherID', $person->SourceTeacherID)->exists()) {
+                    return 'This employee is linked to a legacy teacher record. Keep the record inactive until that link is reviewed.';
+                }
+                DB::table('tblRosterPerson')->where('RosterPersonID', $id)->delete();
+                return null;
+            });
+        } catch (QueryException $exception) {
+            report($exception);
+            return back()->with('error', 'This employee could not be deleted. Check for related records and keep them inactive if necessary.');
+        }
+
+        return $reason ? back()->with('error', $reason) : redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'profile.edit')->with('success', 'Employee permanently deleted.');
     }
 
     private function validated(Request $request, $person = null): array

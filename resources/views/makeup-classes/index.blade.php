@@ -1,7 +1,7 @@
 @extends('layouts.master')
 @section('content')
 <div class="space-y-5">
-    <div class="flex justify-between"><div><h1 class="text-2xl font-bold">Makeup Class View</h1><p class="text-sm text-slate-500">Search and review makeup class records.</p></div><a href="{{ route('makeup-classes.create') }}" class="rounded bg-indigo-600 px-4 py-2 text-white">+ Makeup Class Entry</a></div>
+    <div class="flex flex-wrap justify-between gap-3"><div><h1 class="text-2xl font-bold">Makeup Class View</h1><p class="text-sm text-slate-500">Search and review makeup class records.</p></div><div class="flex gap-2"><a href="{{ route('makeup-classes.import.create') }}" class="rounded bg-emerald-700 px-4 py-2 text-white">Import Excel</a><a href="{{ route('makeup-classes.create') }}" class="rounded bg-indigo-600 px-4 py-2 text-white">+ Makeup Class Entry</a></div></div>
     @if(session('success'))<div class="rounded bg-green-50 p-4 text-green-700">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="rounded bg-red-50 p-4 text-red-700">{{ $errors->first() }}</div>@endif
     <form method="GET" class="grid gap-3 rounded-xl border bg-white p-5 md:grid-cols-4">

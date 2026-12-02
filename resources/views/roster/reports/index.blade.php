@@ -34,7 +34,7 @@
 
     <div class="overflow-hidden rounded-xl border bg-white">
         <div class="border-b bg-slate-50 px-4 py-3 text-xs font-bold uppercase">Duty details</div>
-        <div class="overflow-x-auto"><table class="min-w-full text-sm"><thead class="bg-slate-100 text-left"><tr><th class="p-3">Date</th><th class="p-3">Scheduled person</th><th class="p-3">Duty / class</th><th class="p-3">Actual / proxy</th><th class="p-3">Location / device</th><th class="p-3">Shift</th><th class="p-3">Punch in / out</th><th class="p-3">Status</th><th class="p-3">Short timing</th></tr></thead><tbody>
+        <div class="overflow-x-auto"><table class="min-w-full text-sm"><thead class="bg-slate-100 text-left"><tr><th class="p-3">Date</th><th class="p-3">Scheduled person</th><th class="p-3">Duty / class</th><th class="p-3">Class type</th><th class="p-3">Actual / proxy</th><th class="p-3">Location / device</th><th class="p-3">Shift</th><th class="p-3">Punch in / out</th><th class="p-3">Status</th><th class="p-3">Short timing</th></tr></thead><tbody>
             @forelse($rows as $row)
             <tr class="border-t">
                 <td class="p-3">{{ \Carbon\Carbon::parse($row['RosterDate'])->format('d M Y') }}</td>
@@ -45,6 +45,7 @@
                     <div class="text-xs text-slate-500">{{ $row['AcademicDepartmentName'] }} · {{ $row['BatchName'] }} · {{ $row['AcademicSession'] }}, Sem {{ $row['AcademicSemester'] }}</div>
                     @endif
                 </td>
+                <td class="p-3">{{ \App\Support\ClassTypeLabel::forAssignment($row['AssignmentType']) }}</td>
                 <td class="p-3">
                     @if($row['ActualPerson'])
                         @if($row['Status'] === 'Proxy')<span class="font-medium text-amber-700">Proxy faculty: {{ $row['ActualPerson'] }}</span>
@@ -64,7 +65,7 @@
                 <td class="p-3 font-semibold">{{ number_format((float) $row['ShortMinutes'], 2) }} min</td>
             </tr>
             @empty
-            <tr><td colspan="9" class="p-8 text-center text-slate-500">No details for this period.</td></tr>
+            <tr><td colspan="10" class="p-8 text-center text-slate-500">No details for this period.</td></tr>
             @endforelse
         </tbody></table></div>
     </div>

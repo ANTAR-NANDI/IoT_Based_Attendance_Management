@@ -19,7 +19,7 @@ table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { 
 </tbody></table>
 
 <h3>Duty Details</h3>
-<table><thead><tr><th>Date</th><th>Scheduled</th><th>Duty / Class</th><th>Room</th><th>Time</th><th>Actual / Proxy</th><th>Actual In / Out</th><th>Status</th><th>Short</th></tr></thead><tbody>
+<table><thead><tr><th>Date</th><th>Scheduled</th><th>Duty / Class</th><th>Class type</th><th>Room</th><th>Time</th><th>Actual / Proxy</th><th>Actual In / Out</th><th>Status</th><th>Short</th></tr></thead><tbody>
 @forelse($rows as $row)
 <tr>
 <td>{{ \Carbon\Carbon::parse($row['RosterDate'])->format('d M Y') }}</td>
@@ -29,6 +29,7 @@ table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { 
 <br><span class="small">{{ $row['SubjectCode'] }} - {{ $row['SubjectName'] }}</span>
 @endif
 </td>
+<td>{{ \App\Support\ClassTypeLabel::forAssignment($row['AssignmentType']) }}</td>
 <td>{{ $row['LocationName'] ?? '-' }}</td>
 <td>{{ $row['Start'] }} - {{ $row['End'] }}</td>
 <td>
@@ -49,7 +50,7 @@ table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { 
 <td>{{ number_format((float) $row['ShortMinutes'], 2) }} min</td>
 </tr>
 @empty
-<tr><td colspan="9">No duties found.</td></tr>
+<tr><td colspan="10">No duties found.</td></tr>
 @endforelse
 </tbody></table>
 <p class="small">Generated: {{ now()->format('d M Y h:i A') }}</p>

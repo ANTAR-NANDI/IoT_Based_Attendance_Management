@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 
 class MakeupClassController extends RosterAssignmentController
 {
-    private function query()
+    protected function query()
     {
         return DB::table('tblRosterAssignment as a')
             ->leftJoin('tblRosterPerson as p', 'p.RosterPersonID', '=', 'a.RosterPersonID')
@@ -75,7 +75,7 @@ class MakeupClassController extends RosterAssignmentController
         return redirect()->route('makeup-classes.index')->with('success', 'Makeup class deleted.');
     }
 
-    private function options(): array
+    protected function options(): array
     {
         return [
             'people' => DB::table('tblRosterPerson')->where('Status', 1)->where('CampusRole', 'Faculty')->orderBy('PersonName')->get(),
@@ -88,7 +88,7 @@ class MakeupClassController extends RosterAssignmentController
         ];
     }
 
-    private function data(Request $request): array
+    protected function data(Request $request): array
     {
         $data = $request->validate([
             'RosterPersonID' => ['required', Rule::exists('tblRosterPerson', 'RosterPersonID')->where('Status', 1)->where('CampusRole', 'Faculty')],
@@ -108,7 +108,7 @@ class MakeupClassController extends RosterAssignmentController
         return $data + ['AcademicSectionID' => null, 'SubjectGroupID' => null, 'Remarks' => null, 'AssignmentType' => 'Makeup Class', 'DeviceID' => $device, 'CrossesMidnight' => false, 'EntryEarlyMinutes' => $grace->EntryEarlyMinutes, 'EntryLateMinutes' => $grace->EntryLateMinutes, 'ExitEarlyMinutes' => $grace->ExitEarlyMinutes, 'ExitLateMinutes' => $grace->ExitLateMinutes];
     }
 
-    private function checkConflicts(array $data, ?int $id = null): void
+    protected function checkConflicts(array $data, ?int $id = null): void
     {
         if ($this->conflicts($data, $id)) throw ValidationException::withMessages(['RosterPersonID' => 'The teacher has an overlapping duty.']);
         if ($this->roomConflicts($data, $id)) throw ValidationException::withMessages(['RosterLocationID' => 'The room is already booked at this time.']);
