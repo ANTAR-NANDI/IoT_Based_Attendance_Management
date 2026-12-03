@@ -32,6 +32,7 @@ class RecordActivity
         $parameters = $request->route()?->parameters() ?? [];
         $id = null;
         foreach ($parameters as $value) if (is_scalar($value) && ctype_digit((string) $value)) { $id = (string) $value; break; }
+        if (Str::is('report-settings.*', $name)) $id = '1';
         $lookupId = $id;
         $target = $this->target($name, $request);
         $before = $mutation ? ActivityLog::snapshot($target, $id) : null;
@@ -76,6 +77,7 @@ class RecordActivity
             return ['tblTeacherAttendanceCorrection', 'RosterPersonID', ['TeacherAttendanceCorrectionID', 'RosterPersonID', 'AttendanceDate', 'OriginalFirstIn', 'OriginalLastOut', 'CorrectedFirstIn', 'CorrectedLastOut', 'CorrectedByUserID'], ['AttendanceDate' => $date], 'TeacherAttendanceCorrectionID'];
         }
         return match (true) {
+            Str::is('report-settings.*', $name) => ['report_settings', 'id', ['id', 'organization_name', 'address', 'footer_text', 'logo_mime']],
             Str::is('holidays.*', $name) && $name !== 'holidays.weekly-settings.update' => ['tblHolidaySetup', 'id', ['id', 'HolidayName', 'holidaydate', 'type']],
             Str::is('roster.people.*', $name) && !Str::contains($name, '.import.') => ['tblRosterPerson', 'RosterPersonID', ['RosterPersonID', 'PersonName', 'EmployeeCode', 'DepartmentID', 'DesignationID', 'CampusRole', 'WorkMode', 'Status']],
             Str::is('roster.assignments.*', $name), Str::is('makeup-classes.*', $name) => ['tblRosterAssignment', 'RosterAssignmentID', ['RosterAssignmentID', 'RosterDate', 'RosterPersonID', 'ProxyPersonID', 'DepartmentID', 'BatchID', 'AcademicSectionID', 'SubjectGroupID', 'SubjectID', 'RosterLocationID', 'AssignmentType', 'StartTime', 'EndTime', 'Status']],

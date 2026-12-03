@@ -6,7 +6,9 @@ h1 { font-size: 18px; margin: 0 0 4px; } p { color: #475569; margin: 0 0 14px; }
 table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #94a3b8; padding: 6px; vertical-align: top; } th { background: #e2e8f0; text-align: left; } .small { font-size: 8px; color: #475569; }
 </style></head>
 <body>
-<h1>Army University - {{ $title }}</h1>
+@include('partials.report-header')
+
+<h1>{{ $title }}</h1>
 <p>{{ $subtitle }}</p>
 <table><thead><tr><th>Schedule</th><th>Attendance</th></tr></thead><tbody>
 @forelse($rows as $row)
@@ -19,4 +21,6 @@ table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #94
 @endforelse
 </tbody></table>
 <p class="small" style="margin-top:16px">Generated: {{ now()->format('d M Y h:i A') }}</p>
+
+@include('partials.report-footer')
 </body></html>

@@ -64,6 +64,30 @@ class PermissionEnforcementTest extends TestCase
         $this->assertStringNotContainsString('Roles &amp; Permissions', $html);
     }
 
+    public function test_report_settings_are_restricted_and_branding_is_rendered_in_pdf(): void
+    {
+        (require database_path('migrations/2026_12_03_000000_create_report_settings_table.php'))->up();
+        $viewer = $this->user(['permission_overrides' => json_encode(['report.view' => true])]);
+        $this->actingAs($viewer)->get(route('report-settings.edit'))->assertForbidden();
+        $this->actingAs($viewer)->put(route('report-settings.update'), ['organization_name' => 'Unauthorized'])->assertForbidden();
+
+        $admin = $this->user(['permission_overrides' => json_encode(['settings.manage' => true])]);
+        $logo = \Illuminate\Http\UploadedFile::fake()->createWithContent('logo.jpg', file_get_contents(public_path('images/baiust-logo.jpeg')));
+        $this->actingAs($admin)->put(route('report-settings.update'), ['organization_name' => 'Test University', 'address' => "Campus Road\nDhaka", 'footer_text' => 'Prepared by HR', 'logo' => $logo])->assertRedirect(route('report-settings.edit'));
+        $this->assertDatabaseHas('report_settings', ['id' => 1, 'organization_name' => 'Test University', 'logo_mime' => 'image/jpeg']);
+        $html = view('roster.reports.pdf', ['rows' => collect(), 'summary' => collect(), 'fromDate' => '2026-12-01', 'toDate' => '2026-12-03', 'selectedPeople' => collect()])->render();
+        $this->assertStringContainsString('Test University', $html);
+        $this->assertStringContainsString('Campus Road', $html);
+        $this->assertStringContainsString('Prepared by HR', $html);
+        $this->assertStringContainsString('data:image/jpeg;base64,', $html);
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('roster.reports.pdf', ['rows' => collect(), 'summary' => collect(), 'fromDate' => '2026-12-01', 'toDate' => '2026-12-03', 'selectedPeople' => collect()])->output();
+        $this->assertStringStartsWith('%PDF-', $pdf);
+        $this->assertDatabaseHas('activity_logs', ['user_id' => $admin->id, 'action' => 'Update', 'status' => 'Successful']);
+
+        $this->actingAs($admin)->put(route('report-settings.update'), ['organization_name' => 'Updated University', 'remove_logo' => 1])->assertRedirect();
+        $this->assertDatabaseHas('report_settings', ['id' => 1, 'organization_name' => 'Updated University', 'logo_base64' => null]);
+    }
+
     public function test_permission_manager_cannot_grant_a_permission_they_do_not_possess(): void
     {
         $manager = $this->user(['permission_overrides' => json_encode(['permissions.manage' => true])]);

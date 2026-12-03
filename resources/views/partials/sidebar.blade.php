@@ -34,6 +34,7 @@
             ['route' => 'holidays.create', 'label' => 'Add Holiday'],
             // ['route' => 'roster.rotation.create', 'label' => 'Security Guard Rotation'],
             ['heading' => 'Reports'],
+            ['route' => 'report-settings.edit', 'label' => 'Report Settings'],
             ['route' => 'reports.makeup-classes', 'label' => 'Makeup Class Report'],
             ['route' => 'reports.first-last-punch', 'label' => 'First/Last Punch Report'],
             ['route' => 'reports.morning-yesterday-out', 'label' => 'Today Morning & Yesterday Out'],

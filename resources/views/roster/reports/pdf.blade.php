@@ -6,7 +6,9 @@ h1 { margin: 0 0 4px; font-size: 18px; } h3 { margin: 16px 0 5px; } p { margin: 
 table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { border: 1px solid #94a3b8; padding: 5px; vertical-align: top; } th { background: #e2e8f0; text-align: left; } .small { font-size: 8px; color: #475569; }
 </style></head>
 <body>
-<h1>Army University - Roster Attendance Report</h1>
+@include('partials.report-header')
+
+<h1>Roster Attendance Report</h1>
 <p>Period: {{ \Carbon\Carbon::parse($fromDate)->format('d M Y') }} to {{ \Carbon\Carbon::parse($toDate)->format('d M Y') }} | Employees: {{ $selectedPeople->map(fn ($person) => $person->PersonName.($person->EmployeeCode ? ' ('.$person->EmployeeCode.')' : ''))->join(', ') }}</p>
 
 <h3>Faculty Summary</h3>
@@ -54,4 +56,6 @@ table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { 
 @endforelse
 </tbody></table>
 <p class="small">Generated: {{ now()->format('d M Y h:i A') }}</p>
+
+@include('partials.report-footer')
 </body></html>

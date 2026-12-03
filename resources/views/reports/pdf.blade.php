@@ -26,6 +26,8 @@
     </style>
 </head>
 <body>
+@include('partials.report-header')
+
 
     <h1>Class Attendance Report</h1>
     <div class="subtitle">
@@ -140,5 +142,7 @@
         </tbody>
     </table>
 
+
+@include('partials.report-footer')
 </body>
 </html>

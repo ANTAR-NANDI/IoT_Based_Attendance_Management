@@ -53,6 +53,8 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware(['activity', 'route.permission'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/report-settings', [\App\Http\Controllers\ReportSettingsController::class, 'edit'])->name('report-settings.edit');
+    Route::put('/dashboard/report-settings', [\App\Http\Controllers\ReportSettingsController::class, 'update'])->name('report-settings.update');
     Route::get('/dashboard/activity-log', [\App\Http\Controllers\ActivityLogController::class, 'index'])->name('activity.index');
     Route::get('/dashboard/activity-log/export', [\App\Http\Controllers\ActivityLogController::class, 'export'])->name('activity.export');
     Route::get('/dashboard/activity-log/{id}', [\App\Http\Controllers\ActivityLogController::class, 'show'])->name('activity.show');

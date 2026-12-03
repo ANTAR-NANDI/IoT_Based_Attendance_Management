@@ -16,7 +16,9 @@
     </style>
 </head>
 <body>
-    <h1>Army University - {{ $title }}</h1>
+@include('partials.report-header')
+
+    <h1>{{ $title }}</h1>
     <p>{{ $subtitle }}</p>
     <table>
         <thead><tr><th class="time">Date &amp; time slot</th>@foreach($selectedLocations as $location)<th>{{ $location->LocationName }}</th>@endforeach</tr></thead>
@@ -48,5 +50,7 @@
         </tbody>
     </table>
     <p class="small" style="margin-top:14px">Generated: {{ now()->format('d M Y h:i A') }}</p>
+
+@include('partials.report-footer')
 </body>
 </html>

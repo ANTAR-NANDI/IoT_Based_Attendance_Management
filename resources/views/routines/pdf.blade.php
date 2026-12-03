@@ -14,6 +14,8 @@
     </style>
 </head>
 <body>
+@include('partials.report-header')
+
     <h1>Class Routine</h1>
     <div class="subtitle">Generated {{ now()->format('d M Y, h:i A') }} | {{ $routines->count() }} routine(s)</div>
     <table>
@@ -39,5 +41,7 @@
             @endforelse
         </tbody>
     </table>
+
+@include('partials.report-footer')
 </body>
 </html>

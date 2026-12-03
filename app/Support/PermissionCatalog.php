@@ -31,6 +31,7 @@ class PermissionCatalog
     public static function forRoute(string $name): ?string
     {
         if (Str::is('permissions.*', $name)) return 'permissions.manage';
+        if (Str::is('report-settings.*', $name)) return 'settings.manage';
         if ($name === 'activity.index' || $name === 'activity.show') return 'audit.view';
         if ($name === 'activity.export') return 'audit.export';
         if ($name === 'dashboard') return 'dashboard.view';

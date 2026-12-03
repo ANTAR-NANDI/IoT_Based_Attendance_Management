@@ -35,6 +35,10 @@ class RosterPersonController extends Controller
         DB::transaction(function () use ($data, $request) {
             $personId = DB::table('tblRosterPerson')->insertGetId($data + ['created_at' => now(), 'updated_at' => now()]);
             $this->saveEmployeeAccount($request, $personId);
+            if ($request->filled('AccountEmail') && !empty($data['access_role_id'])) {
+                abort_unless($request->user()->hasPermission('permissions.manage'), 403);
+                app(PermissionManagementController::class)->assignRole($request, User::where('RosterPersonID', $personId)->firstOrFail(), (int) $data['access_role_id']);
+            }
             $request->attributes->set('activity_record_id', $personId);
         });
         return redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'roster.people.create')->with('success', 'Roster person added.');
@@ -50,9 +54,17 @@ class RosterPersonController extends Controller
     {
         $person = DB::table('tblRosterPerson')->where('RosterPersonID', $id)->firstOrFail();
         $data = $this->validated($request, $person);
-        DB::transaction(function () use ($data, $request, $id) {
+        $hadAccount = User::where('RosterPersonID', $id)->exists();
+        DB::transaction(function () use ($data, $request, $id, $person, $hadAccount) {
             DB::table('tblRosterPerson')->where('RosterPersonID', $id)->update($data + ['updated_at' => now()]);
             $this->saveEmployeeAccount($request, $id);
+            if (array_key_exists('access_role_id', $data) || (!$hadAccount && $request->filled('AccountEmail') && $person->access_role_id)) {
+                $account = User::where('RosterPersonID', $id)->first();
+                $roleId = (int) ($data['access_role_id'] ?? $person->access_role_id);
+                if ($account && $roleId !== ($account->access_role_id === null ? null : (int) $account->access_role_id)) {
+                    app(PermissionManagementController::class)->assignRole($request, $account, $roleId);
+                }
+            }
         });
         return redirect()->route('roster.people.index')->with('success', 'Roster person updated.');
     }
@@ -102,13 +114,27 @@ class RosterPersonController extends Controller
             'ShortName' => ['nullable', 'max:30'],
             'DepartmentID' => ['required', 'exists:tblDepartment,DepartmentID'],
             'DesignationID' => ['required', 'exists:tblDesignation,DesignationID'],
-            'CampusRole' => ['required', Rule::in(['Staff', 'Faculty', 'Visitor', 'Student'])],
             'ZKUserID' => ['nullable', 'max:50', Rule::unique('tblRosterPerson', 'ZKUserID')->ignore($person?->RosterPersonID, 'RosterPersonID')],
             'WorkMode' => ['required', Rule::in(['Normal', 'Roster', 'Both'])],
             'Status' => ['required', 'boolean'],
             'AccountEmail' => ['nullable', 'email', Rule::unique('users', 'email')->ignore($account?->id)],
             'AccountPassword' => [$account ? 'nullable' : 'required_with:AccountEmail', 'nullable', 'string', 'min:8', 'confirmed'],
+            'AccessRoleID' => [$person ? 'sometimes' : 'required', 'nullable', 'integer', 'exists:access_roles,id'],
         ]);
+
+        $personRoleId = $person?->access_role_id;
+        if (array_key_exists('AccessRoleID', $data) && $data['AccessRoleID'] !== null) {
+            $role = DB::table('access_roles')->where('id', $data['AccessRoleID'])->first();
+            if (!$role->attendance_category) throw \Illuminate\Validation\ValidationException::withMessages(['AccessRoleID' => 'Set an attendance category for this role in Roles & Permissions first.']);
+            $changed = !$person || (int) $personRoleId !== (int) $role->id;
+            if ($account && $changed && !$request->user()->hasPermission('permissions.manage')) abort(403);
+            $data['CampusRole'] = $changed ? $role->attendance_category : $person->CampusRole;
+            if ($changed) $data['access_role_id'] = $role->id;
+        } elseif ($person) {
+            $data['CampusRole'] = $person->CampusRole;
+        } else {
+            throw \Illuminate\Validation\ValidationException::withMessages(['AccessRoleID' => 'Select a role.']);
+        }
 
         if ($account && ($request->filled('AccountPassword') || ($request->filled('AccountEmail') && $request->input('AccountEmail') !== $account->email))) {
             $hasBackOfficeAccess = $account->role !== 'employee' || $account->access_role_id || collect(json_decode($account->permission_overrides ?? '{}', true) ?: [])->contains(true);
@@ -120,7 +146,7 @@ class RosterPersonController extends Controller
         // Account credentials are stored in the users table, never on the
         // roster-person record. Keeping them out of this payload also avoids
         // inserting an unhashed password into the roster table.
-        return Arr::except($data, ['AccountEmail', 'AccountPassword', 'AccountPassword_confirmation'])
+        return Arr::except($data, ['AccountEmail', 'AccountPassword', 'AccountPassword_confirmation', 'AccessRoleID'])
             + $this->names($request)
             + ['RunsRoster' => $request->WorkMode !== 'Normal'];
     }
@@ -140,6 +166,11 @@ class RosterPersonController extends Controller
         else User::create($attributes);
     }
 
-    private function formData($person = null): array { return ['person' => $person, 'account' => $person ? User::where('RosterPersonID', $person->RosterPersonID)->first() : null, 'departments' => DB::table('tblDepartment')->where('Status', 1)->orderBy('DepartmentName')->get(), 'designations' => DB::table('tblDesignation')->where('Status', 1)->orderBy('DesignationName')->get()]; }
+    private function formData($person = null): array
+    {
+        $account = $person ? User::where('RosterPersonID', $person->RosterPersonID)->first() : null;
+        $canAssignRole = !$account || (auth()->user()->hasPermission('permissions.manage') && auth()->id() !== $account->id && !$account->isSuperAdmin());
+        return ['person' => $person, 'account' => $account, 'canAssignRole' => $canAssignRole, 'accessRoles' => DB::table('access_roles')->orderBy('name')->get(['id', 'name', 'attendance_category']), 'departments' => DB::table('tblDepartment')->where('Status', 1)->orderBy('DepartmentName')->get(), 'designations' => DB::table('tblDesignation')->where('Status', 1)->orderBy('DesignationName')->get()];
+    }
     private function names(Request $request): array { return ['RoleName' => DB::table('tblDesignation')->where('DesignationID', $request->DesignationID)->value('DesignationName'), 'DepartmentName' => DB::table('tblDepartment')->where('DepartmentID', $request->DepartmentID)->value('DepartmentName')]; }
 }

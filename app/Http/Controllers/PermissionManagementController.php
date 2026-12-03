@@ -48,6 +48,9 @@ class PermissionManagementController extends Controller
         $data = $this->roleData($request, $id);
         DB::transaction(function () use ($request, $item, $id, $data) {
             DB::table('access_roles')->where('id', $id)->update($data + ['updated_at' => now()]);
+            if (!empty($data['attendance_category']) && $data['attendance_category'] !== $item->attendance_category) {
+                DB::table('tblRosterPerson')->where('access_role_id', $id)->update(['CampusRole' => $data['attendance_category'], 'updated_at' => now()]);
+            }
             $this->audit($request, 'role.updated', 'role', $id, $item, $data);
         });
         return redirect()->route('permissions.index')->with('success', 'Role updated.');
@@ -57,7 +60,7 @@ class PermissionManagementController extends Controller
     {
         $item = DB::table('access_roles')->where('id', $id)->firstOrFail();
         if ($item->is_system) return back()->with('error', 'System roles cannot be deleted.');
-        if (DB::table('users')->where('access_role_id', $id)->exists()) return back()->with('error', 'Reassign users before deleting this role.');
+        if (DB::table('users')->where('access_role_id', $id)->exists() || DB::table('tblRosterPerson')->where('access_role_id', $id)->exists()) return back()->with('error', 'Reassign users and employees before deleting this role.');
         DB::transaction(function () use ($request, $item, $id) { DB::table('access_roles')->where('id', $id)->delete(); $this->audit($request, 'role.deleted', 'role', $id, $item, null); });
         return back()->with('success', 'Role deleted.');
     }
@@ -88,19 +91,45 @@ class PermissionManagementController extends Controller
         }
         $before = ['access_role_id' => $user->access_role_id, 'overrides' => json_decode($user->permission_overrides ?? '{}', true)];
         $after = ['access_role_id' => $data['access_role_id'] ?? null, 'overrides' => $overrides];
+        if ($user->RosterPersonID && $after['access_role_id'] && (int) $after['access_role_id'] !== (int) $user->access_role_id && !DB::table('access_roles')->where('id', $after['access_role_id'])->value('attendance_category')) {
+            throw ValidationException::withMessages(['access_role_id' => 'Set an attendance category for this role first.']);
+        }
         DB::transaction(function () use ($request, $user, $before, $after) {
             DB::table('users')->where('id', $user->id)->update(['access_role_id' => $after['access_role_id'], 'permission_overrides' => json_encode($after['overrides']), 'updated_at' => now()]);
+            $category = $after['access_role_id'] ? DB::table('access_roles')->where('id', $after['access_role_id'])->value('attendance_category') : null;
+            if ($user->RosterPersonID && $category) DB::table('tblRosterPerson')->where('RosterPersonID', $user->RosterPersonID)->update(['access_role_id' => $after['access_role_id'], 'CampusRole' => $category, 'updated_at' => now()]);
+            elseif ($user->RosterPersonID && !$after['access_role_id']) DB::table('tblRosterPerson')->where('RosterPersonID', $user->RosterPersonID)->update(['access_role_id' => null, 'updated_at' => now()]);
             $this->audit($request, 'user.permissions.updated', 'user', $user->id, $before, $after);
         });
         return redirect()->route('permissions.index')->with('success', 'User permissions updated.');
     }
 
+    /** Assign a role without changing the user's individual permission overrides. */
+    public function assignRole(Request $request, User $user, ?int $roleId): void
+    {
+        abort_unless($request->user()->hasPermission('permissions.manage'), 403);
+        $this->guardUser($request, $user);
+        $overrides = json_decode($user->permission_overrides ?? '{}', true) ?: [];
+        $rolePermissions = $roleId ? json_decode(DB::table('access_roles')->where('id', $roleId)->value('permissions') ?? '[]', true) ?: [] : [];
+        foreach (PermissionCatalog::keys() as $permission) {
+            if (($overrides[$permission] ?? in_array($permission, $rolePermissions, true)) && !$request->user()->hasPermission($permission)) {
+                throw ValidationException::withMessages(['AccessRoleID' => 'You cannot grant a permission you do not possess.']);
+            }
+        }
+        $before = ['access_role_id' => $user->access_role_id, 'overrides' => $overrides];
+        $after = ['access_role_id' => $roleId, 'overrides' => $overrides];
+        DB::table('users')->where('id', $user->id)->update(['access_role_id' => $roleId, 'updated_at' => now()]);
+        $this->audit($request, 'user.role.updated', 'user', $user->id, $before, $after);
+    }
+
     private function roleData(Request $request, ?int $id = null): array
     {
-        $data = $request->validate(['name' => ['required', 'string', 'max:100', Rule::unique('access_roles', 'name')->ignore($id)], 'permissions' => ['nullable', 'array'], 'permissions.*' => [Rule::in(PermissionCatalog::keys())]]);
+        $data = $request->validate(['name' => ['required', 'string', 'max:100', Rule::unique('access_roles', 'name')->ignore($id)], 'attendance_category' => ['nullable', Rule::in(['Faculty', 'Staff', 'Visitor', 'Student'])], 'permissions' => ['nullable', 'array'], 'permissions.*' => [Rule::in(PermissionCatalog::keys())]]);
         $permissions = array_values(array_unique($data['permissions'] ?? []));
         foreach ($permissions as $permission) if (!$request->user()->hasPermission($permission)) throw ValidationException::withMessages(['permissions' => 'You cannot grant a permission you do not possess.']);
-        return ['name' => $data['name'], 'permissions' => json_encode($permissions)];
+        $result = ['name' => $data['name'], 'permissions' => json_encode($permissions)];
+        if (array_key_exists('attendance_category', $data)) $result['attendance_category'] = $data['attendance_category'];
+        return $result;
     }
 
     private function guardUser(Request $request, User $target): void

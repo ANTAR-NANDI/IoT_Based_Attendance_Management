@@ -123,7 +123,13 @@
                 </div>
             @endif
 
+            @if(request()->routeIs('reports.*', 'campus-attendance.report', 'employee.attendance.report', 'roster.people.statistics'))
+                @include('partials.report-header')
+            @endif
             @yield('content')
+            @if(request()->routeIs('reports.*', 'campus-attendance.report', 'employee.attendance.report', 'roster.people.statistics'))
+                @include('partials.report-footer')
+            @endif
 
         </main>
 
