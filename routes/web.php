@@ -53,6 +53,17 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware(['activity', 'route.permission'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('dashboard/student-enrollments', [\App\Http\Controllers\StudentEnrollmentController::class, 'index'])->name('student-enrollments.index');
+    Route::get('dashboard/student-enrollments/create', [\App\Http\Controllers\StudentEnrollmentController::class, 'create'])->name('student-enrollments.create');
+    Route::post('dashboard/student-enrollments', [\App\Http\Controllers\StudentEnrollmentController::class, 'store'])->name('student-enrollments.store');
+    Route::get('dashboard/student-enrollments/bulk', [\App\Http\Controllers\StudentEnrollmentController::class, 'bulkCreate'])->name('student-enrollments.bulk.create');
+    Route::post('dashboard/student-enrollments/bulk', [\App\Http\Controllers\StudentEnrollmentController::class, 'bulkStore'])->name('student-enrollments.bulk.store');
+    Route::get('dashboard/student-enrollments/{id}/edit', [\App\Http\Controllers\StudentEnrollmentController::class, 'edit'])->name('student-enrollments.edit');
+    Route::put('dashboard/student-enrollments/{id}', [\App\Http\Controllers\StudentEnrollmentController::class, 'update'])->name('student-enrollments.update');
+    Route::get('dashboard/students/import', [\App\Http\Controllers\StudentImportController::class, 'create'])->name('students.import.create');
+    Route::get('dashboard/students/import/template', [\App\Http\Controllers\StudentImportController::class, 'template'])->name('students.import.template');
+    Route::post('dashboard/students/import', [\App\Http\Controllers\StudentImportController::class, 'store'])->name('students.import.store');
+    Route::resource('dashboard/students', \App\Http\Controllers\StudentController::class)->except('show', 'destroy');
     Route::get('/dashboard/report-settings', [\App\Http\Controllers\ReportSettingsController::class, 'edit'])->name('report-settings.edit');
     Route::put('/dashboard/report-settings', [\App\Http\Controllers\ReportSettingsController::class, 'update'])->name('report-settings.update');
     Route::get('/dashboard/activity-log', [\App\Http\Controllers\ActivityLogController::class, 'index'])->name('activity.index');

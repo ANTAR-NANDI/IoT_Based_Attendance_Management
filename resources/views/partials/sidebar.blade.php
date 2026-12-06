@@ -19,6 +19,13 @@
             ['route' => 'subject-sections.index', 'label' => 'Subject Sections'],
             ['route' => 'subject-groups.index', 'label' => 'Group Management'],
             ['route' => 'subjects.index', 'label' => 'Subjects'],
+            ['heading' => 'Student Management'],
+            ['route' => 'students.index', 'label' => 'Students'],
+            ['route' => 'students.create', 'label' => 'Add Student'],
+            ['route' => 'students.import.create', 'label' => 'Import Students'],
+            ['route' => 'student-enrollments.index', 'label' => 'Subject Enrollments'],
+            ['route' => 'student-enrollments.create', 'label' => 'Enroll Student'],
+            ['route' => 'student-enrollments.bulk.create', 'label' => 'Enroll Batch'],
             ['heading' => 'Roster Setup'],
             ['route' => 'roster.locations.index', 'label' => 'Room Setup'],
             // ['route' => 'roster.shifts.index', 'label' => 'Shift Management'],
@@ -52,16 +59,40 @@
             array_unshift($menu, ['route' => 'employee.attendance.report', 'label' => 'My Reports', 'active' => 'employee.attendance.report*']);
             array_unshift($menu, ['route' => 'employee.attendance', 'label' => 'My Attendance', 'active' => 'employee.attendance']);
         }
+        $sectionColors = [
+            'default' => ['heading' => 'text-sky-300', 'dot' => 'bg-sky-400', 'active' => 'bg-sky-500/20 ring-sky-400/30'],
+            'Roster Setup' => ['heading' => 'text-sky-300', 'dot' => 'bg-sky-400', 'active' => 'bg-sky-500/20 ring-sky-400/30'],
+            'Academic Setup' => ['heading' => 'text-amber-300', 'dot' => 'bg-amber-400', 'active' => 'bg-amber-500/20 ring-amber-400/30'],
+            'Student Management' => ['heading' => 'text-emerald-300', 'dot' => 'bg-emerald-400', 'active' => 'bg-emerald-500/20 ring-emerald-400/30'],
+            'Reports' => ['heading' => 'text-violet-300', 'dot' => 'bg-violet-400', 'active' => 'bg-violet-500/20 ring-violet-400/30'],
+        ];
+        $sections = [['heading' => null, 'items' => []]];
+        $currentRouteHasMenuItem = collect($menu)->contains(fn ($item) => isset($item['route']) && request()->routeIs($item['route']));
+        foreach ($menu as $item) {
+            if (isset($item['heading'])) {
+                $sections[] = ['heading' => $item['heading'], 'items' => []];
+                continue;
+            }
+            $requiredPermission = \App\Support\PermissionCatalog::forRoute($item['route']);
+            if ($requiredPermission && !Auth::user()->hasPermission($requiredPermission)) continue;
+            $item['activePattern'] = $item['active'] ?? (str_ends_with($item['route'], '.index') ? str_replace('.index', '.*', $item['route']) : $item['route'].'*');
+            $item['isActive'] = request()->routeIs($item['route']) || (!$currentRouteHasMenuItem && request()->routeIs($item['activePattern']));
+            $sections[array_key_last($sections)]['items'][] = $item;
+        }
     @endphp
+    <style>.sidebar-module > summary { list-style: none; cursor: pointer; } .sidebar-module > summary::-webkit-details-marker { display: none; } .sidebar-chevron { transition: transform .15s ease; } .sidebar-module[open] .sidebar-chevron { transform: rotate(180deg); }</style>
     <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-5">
-        @foreach($menu as $item)
-            @if(isset($item['heading']))
-                <div class="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">{{ $item['heading'] }}</div>
+        @foreach($sections as $section)
+            @continue(empty($section['items']))
+            @php($sectionColor = $sectionColors[$section['heading'] ?? 'default'] ?? $sectionColors['default'])
+            @if($section['heading'] === null)
+                @foreach($section['items'] as $item) @include('partials.sidebar-link', ['item' => $item, 'sectionColor' => $sectionColor]) @endforeach
             @else
-                @php($requiredPermission = \App\Support\PermissionCatalog::forRoute($item['route']))
-                @continue($requiredPermission && !Auth::user()->hasPermission($requiredPermission))
-                @php($activePattern = $item['active'] ?? (str_ends_with($item['route'], '.index') ? str_replace('.index', '.*', $item['route']) : $item['route'].'*'))
-                <a href="{{ route($item['route']) }}" class="block rounded-lg px-4 py-2.5 text-sm font-medium {{ request()->routeIs($activePattern) ? 'bg-indigo-600/20 text-white' : 'text-slate-400 hover:bg-slate-800/60 hover:text-white' }}">{{ $item['label'] }}</a>
+                @php($sectionActive = collect($section['items'])->contains(fn ($item) => $item['isActive']))
+                <details class="sidebar-module" @if($sectionActive) open @endif>
+                    <summary class="flex items-center gap-2 rounded-lg px-3 py-3 text-[11px] font-bold uppercase tracking-wider hover:bg-slate-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white {{ $sectionColor['heading'] }}"><span aria-hidden="true" class="h-2 w-2 shrink-0 rounded-full {{ $sectionColor['dot'] }}"></span><span class="flex-1">{{ $section['heading'] }}</span><svg aria-hidden="true" class="sidebar-chevron h-4 w-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 7 5 5 5-5"/></svg></summary>
+                    <div class="space-y-1 pb-1">@foreach($section['items'] as $item) @include('partials.sidebar-link', ['item' => $item, 'sectionColor' => $sectionColor]) @endforeach</div>
+                </details>
             @endif
         @endforeach
     </nav>
@@ -69,3 +100,29 @@
         <a href="{{ route('profile.edit') }}" class="block rounded-lg px-4 py-2.5 text-sm font-medium {{ request()->routeIs('profile.edit') ? 'bg-indigo-600/20 text-white' : 'text-slate-400 hover:bg-slate-800/60 hover:text-white' }}">My Profile</a>
     </div>
 </aside>
+<script>
+    document.querySelectorAll('.sidebar-module').forEach((section) => {
+        const summary = section.querySelector('summary');
+        let animation = null;
+        let targetOpen = section.open;
+
+        summary.addEventListener('click', (event) => {
+            if (!section.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            event.preventDefault();
+            const startHeight = section.getBoundingClientRect().height;
+            targetOpen = !targetOpen;
+            if (animation) animation.cancel();
+            section.style.height = `${startHeight}px`;
+            section.style.overflow = 'hidden';
+            if (targetOpen) section.open = true;
+            const endHeight = targetOpen ? section.scrollHeight : summary.offsetHeight;
+            animation = section.animate({ height: [`${startHeight}px`, `${endHeight}px`] }, { duration: 850, easing: 'ease-in-out' });
+            animation.onfinish = () => {
+                section.open = targetOpen;
+                section.style.height = '';
+                section.style.overflow = '';
+                animation = null;
+            };
+        });
+    });
+</script>

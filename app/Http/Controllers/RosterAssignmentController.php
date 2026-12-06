@@ -175,7 +175,7 @@ class RosterAssignmentController extends Controller
         return [
             'assignment' => $assignment,
             'missedClasses' => $this->missedClasses($assignment?->MakeupOfRosterAssignmentID),
-            'people' => DB::table('tblRosterPerson')->where('Status', 1)->orderBy('PersonName')->get(),
+            'people' => DB::table('tblRosterPerson')->where('Status', 1)->where('CampusRole', '!=', 'Student')->orderBy('PersonName')->get(),
             'shifts' => DB::table('tblRosterShift')->where('Status', 1)->orderBy('StartTime')->get(),
             'locations' => DB::table('tblRosterLocation as l')
                 ->leftJoin('tblDevice as d', 'l.DeviceID', '=', 'd.DeviceID')

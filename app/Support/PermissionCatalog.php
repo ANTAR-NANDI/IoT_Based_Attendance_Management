@@ -11,7 +11,7 @@ class PermissionCatalog
         return [
             'Dashboard' => ['dashboard.view' => 'View dashboard', 'dashboard.details' => 'View dashboard details'],
             'Routine management' => ['routine.view' => 'View', 'routine.add' => 'Add', 'routine.upload' => 'Upload', 'routine.edit' => 'Edit', 'routine.delete' => 'Delete'],
-            'Student management (future)' => ['student.upload' => 'Upload', 'student.view' => 'View', 'student.add' => 'Add', 'student.edit' => 'Edit', 'student.delete' => 'Delete'],
+            'Student management' => ['student.upload' => 'Upload', 'student.view' => 'View', 'student.add' => 'Add', 'student.edit' => 'Edit', 'student.delete' => 'Delete'],
             'Attendance management' => ['attendance.view' => 'View', 'attendance.mark' => 'Mark', 'attendance.edit' => 'Edit', 'attendance.update' => 'Approve / update'],
             'Employee management' => ['employee.view' => 'View', 'employee.add' => 'Add', 'employee.upload' => 'Upload', 'employee.edit' => 'Edit', 'employee.delete' => 'Delete'],
             'Holiday management' => ['holiday.view' => 'View', 'holiday.add' => 'Add', 'holiday.edit' => 'Edit', 'holiday.delete' => 'Delete'],
@@ -39,6 +39,14 @@ class PermissionCatalog
         if ($name === 'campus-attendance.approval') return 'attendance.update';
         if ($name === 'reports.teacher-daily-attendance.corrections.store') return 'attendance.edit';
         if (Str::is('makeup-classes.import.*', $name)) return 'makeup.add';
+        if (Str::is('students.import.*', $name)) return 'student.upload';
+        if (Str::is('student-enrollments.*', $name)) return match ($name) {
+            'student-enrollments.index' => 'student.view',
+            'student-enrollments.create', 'student-enrollments.store', 'student-enrollments.bulk.create', 'student-enrollments.bulk.store' => 'student.add',
+            'student-enrollments.edit', 'student-enrollments.update' => 'student.edit',
+            default => null,
+        };
+        if (Str::is('students.*', $name)) return self::resourceAction($name, 'student');
         if (Str::is('*.import.template', $name)) return match (true) {
             Str::is('roster.assignments.*', $name) => 'routine.upload',
             Str::is('roster.people.*', $name) => 'employee.upload',

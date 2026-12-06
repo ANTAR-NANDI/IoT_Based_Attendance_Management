@@ -22,7 +22,12 @@ class EmployeeRoleAssignmentTest extends TestCase
         Schema::create('activity_logs', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('user_id')->nullable(); $t->string('user_name')->nullable(); $t->string('module'); $t->string('action'); $t->string('status'); $t->string('description'); $t->string('record_id')->nullable(); $t->text('before_data')->nullable(); $t->text('after_data')->nullable(); $t->string('ip_address')->nullable(); $t->timestamp('created_at')->nullable(); });
         Schema::create('tblDepartment', function (Blueprint $t) { $t->id('DepartmentID'); $t->string('DepartmentName'); $t->boolean('Status'); });
         Schema::create('tblDesignation', function (Blueprint $t) { $t->id('DesignationID'); $t->string('DesignationName'); $t->boolean('Status'); });
-        Schema::create('tblRosterPerson', function (Blueprint $t) { $t->id('RosterPersonID'); $t->unsignedBigInteger('access_role_id')->nullable(); $t->string('PersonName'); $t->string('EmployeeCode')->nullable(); $t->string('ShortName')->nullable(); $t->string('ZKUserID')->nullable(); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('DesignationID'); $t->string('DepartmentName'); $t->string('RoleName'); $t->string('CampusRole'); $t->string('WorkMode'); $t->boolean('RunsRoster'); $t->boolean('Status'); $t->timestamps(); });
+        Schema::create('tblRosterPerson', function (Blueprint $t) { $t->id('RosterPersonID'); $t->unsignedBigInteger('access_role_id')->nullable(); $t->unsignedBigInteger('SourceTeacherID')->nullable(); $t->string('PersonName'); $t->string('EmployeeCode')->nullable(); $t->string('ShortName')->nullable(); $t->string('ZKUserID')->nullable(); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('DesignationID'); $t->string('DepartmentName'); $t->string('RoleName'); $t->string('CampusRole'); $t->string('WorkMode'); $t->boolean('RunsRoster'); $t->boolean('Status'); $t->timestamps(); });
+        Schema::create('tblRosterAssignment', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('RosterPersonID'); $t->unsignedBigInteger('ProxyPersonID')->nullable(); });
+        Schema::create('tblCampusAttendanceApproval', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('RosterPersonID'); $t->unsignedBigInteger('ApprovedByUserID')->nullable(); });
+        Schema::create('tblTeacherAttendanceCorrection', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('RosterPersonID'); $t->unsignedBigInteger('CorrectedByUserID')->nullable(); });
+        Schema::create('tblAttendanceLog', function (Blueprint $t) { $t->id(); $t->unsignedBigInteger('EmployeeID'); });
+        Schema::create('tblTeacher', function (Blueprint $t) { $t->id('TeacherID'); });
         DB::table('tblDepartment')->insert(['DepartmentID' => 1, 'DepartmentName' => 'CSE', 'Status' => 1]);
         DB::table('tblDesignation')->insert(['DesignationID' => 1, 'DesignationName' => 'Lecturer', 'Status' => 1]);
         DB::table('tblRosterPerson')->insert(['RosterPersonID' => 1, 'PersonName' => 'Teacher', 'DepartmentID' => 1, 'DesignationID' => 1, 'DepartmentName' => 'CSE', 'RoleName' => 'Lecturer', 'CampusRole' => 'Faculty', 'WorkMode' => 'Normal', 'RunsRoster' => 0, 'Status' => 1]);
@@ -89,5 +94,49 @@ class EmployeeRoleAssignmentTest extends TestCase
         DB::table('tblRosterPerson')->where('RosterPersonID', 1)->update(['access_role_id' => 1, 'CampusRole' => 'Staff']);
         $this->actingAs($actor)->put(route('permissions.roles.update', 1), ['name' => 'Report Viewer', 'permissions' => ['report.view'], 'attendance_category' => 'Faculty'])->assertRedirect();
         $this->assertDatabaseHas('tblRosterPerson', ['RosterPersonID' => 1, 'CampusRole' => 'Faculty']);
+    }
+
+    public function test_email_and_inactive_status_are_saved_and_reloaded_on_edit(): void
+    {
+        $actor = $this->actor(['employee.edit' => true]);
+        $target = $this->target();
+        $this->actingAs($actor)->put(route('roster.people.update', 1), $this->personData(['AccountEmail' => 'updated@example.test', 'Status' => 0]))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertSame('updated@example.test', $target->fresh()->email);
+        $this->assertDatabaseHas('tblRosterPerson', ['RosterPersonID' => 1, 'Status' => 0]);
+        $this->get(route('roster.people.edit', 1))->assertOk()->assertSee('value="updated@example.test"', false)->assertSee('<option value="0" selected', false);
+    }
+
+    public function test_clearing_email_requires_explicit_login_removal_and_does_not_pretend_to_save(): void
+    {
+        $actor = $this->actor(['employee.edit' => true, 'permissions.manage' => true]);
+        $target = $this->target();
+        $this->actingAs($actor)->put(route('roster.people.update', 1), $this->personData(['AccountEmail' => '', 'Status' => 0]))->assertSessionHasErrors('AccountEmail');
+        $this->assertSame('teacher@example.test', $target->fresh()->email);
+        $this->assertDatabaseHas('tblRosterPerson', ['RosterPersonID' => 1, 'Status' => 1]);
+    }
+
+    public function test_authorized_manager_can_remove_login_then_delete_unlinked_employee(): void
+    {
+        $actor = $this->actor(['employee.edit' => true, 'employee.view' => true, 'employee.delete' => true, 'permissions.manage' => true]);
+        $target = $this->target();
+        $this->actingAs($actor)->put(route('roster.people.update', 1), $this->personData(['AccountEmail' => '', 'Status' => 0, 'remove_account' => 1]))->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertDatabaseMissing('users', ['id' => $target->id]);
+        $this->assertDatabaseHas('tblRosterPerson', ['RosterPersonID' => 1, 'Status' => 0]);
+        $this->assertDatabaseHas('access_audit_log', ['actor_id' => $actor->id, 'action' => 'user.account.deleted', 'target_id' => $target->id]);
+        $this->get(route('roster.people.edit', 1))->assertOk()->assertDontSee('teacher@example.test')->assertSee('<option value="0" selected', false);
+        $this->delete(route('roster.people.destroy', 1), ['confirm_punch_deletion' => 1])->assertSessionHas('success');
+        $this->assertDatabaseMissing('tblRosterPerson', ['RosterPersonID' => 1]);
+    }
+
+    public function test_login_removal_requires_permission_and_preserves_approval_authorship(): void
+    {
+        $actor = $this->actor(['employee.edit' => true]);
+        $target = $this->target();
+        $this->actingAs($actor)->put(route('roster.people.update', 1), $this->personData(['remove_account' => 1]))->assertForbidden();
+        $this->assertDatabaseHas('users', ['id' => $target->id]);
+        DB::table('tblCampusAttendanceApproval')->insert(['RosterPersonID' => 1, 'ApprovedByUserID' => $target->id]);
+        $manager = $this->actor(['employee.edit' => true, 'permissions.manage' => true]);
+        $this->actingAs($manager)->put(route('roster.people.update', 1), $this->personData(['remove_account' => 1]))->assertSessionHasErrors('remove_account');
+        $this->assertDatabaseHas('users', ['id' => $target->id]);
     }
 }

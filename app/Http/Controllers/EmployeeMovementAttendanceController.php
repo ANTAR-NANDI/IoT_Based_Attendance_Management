@@ -25,6 +25,7 @@ class EmployeeMovementAttendanceController extends Controller
         $toDate = $request->input('to_date', now()->toDateString());
         $employees = DB::table('tblRosterPerson as p')
             ->leftJoin('tblDepartment as d', 'd.DepartmentID', '=', 'p.DepartmentID')
+            ->where('p.CampusRole', '!=', 'Student')
             ->orderBy('p.PersonName')
             ->get(['p.RosterPersonID', 'p.PersonName', 'p.EmployeeCode', 'p.ZKUserID', 'p.CampusRole', 'p.Status', 'd.DepartmentName']);
 

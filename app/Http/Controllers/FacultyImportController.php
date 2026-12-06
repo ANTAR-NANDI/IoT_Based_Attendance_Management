@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use App\Support\DailyPunches;
 
 class FacultyImportController extends Controller
 {
@@ -81,6 +82,8 @@ class FacultyImportController extends Controller
         $existingEmails = DB::table('users')->pluck('email')->map(fn ($value) => Str::lower(trim($value)))->all();
         $codeSeen = array_flip($existingCodes);
         $zktSeen = array_flip($existingZktIds);
+        $numericZktSeen = [];
+        foreach ($existingZktIds as $existingId) if (($key = DailyPunches::biometricKey($existingId)) !== null) $numericZktSeen[$key] = true;
         $emailSeen = array_flip($existingEmails);
         $result = [];
 
@@ -122,7 +125,10 @@ class FacultyImportController extends Controller
             if ($zktUserId !== '') {
                 $key = Str::lower($zktUserId);
                 if (isset($zktSeen[$key])) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' already exists or is duplicated in this file.");
+                $numericKey = DailyPunches::biometricKey($zktUserId);
+                if ($numericKey !== null && isset($numericZktSeen[$numericKey])) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' is already assigned to another person.");
                 $zktSeen[$key] = true;
+                if ($numericKey !== null) $numericZktSeen[$numericKey] = true;
             }
             if (isset($emailSeen[$email])) throw new \RuntimeException("Row {$line}: Email '{$email}' already has an account or is duplicated in this file.");
             $emailSeen[$email] = true;

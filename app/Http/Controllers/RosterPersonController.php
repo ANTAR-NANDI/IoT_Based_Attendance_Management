@@ -9,13 +9,15 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use App\Support\DailyPunches;
+use App\Support\TemporaryEmployeePunchDeletion;
+use App\Support\ZktTransactionLock;
 use Illuminate\Database\QueryException;
 
 class RosterPersonController extends Controller
 {
     public function index(Request $request)
     {
-        $people = DB::table('tblRosterPerson as p')->leftJoin('tblDepartment as d', 'p.DepartmentID', '=', 'd.DepartmentID')->leftJoin('tblDesignation as des', 'p.DesignationID', '=', 'des.DesignationID')
+        $people = DB::table('tblRosterPerson as p')->where('p.CampusRole', '!=', 'Student')->leftJoin('tblDepartment as d', 'p.DepartmentID', '=', 'd.DepartmentID')->leftJoin('tblDesignation as des', 'p.DesignationID', '=', 'des.DesignationID')
             ->when($request->filled('search'), fn ($q) => $q->where(function ($q) use ($request) {
                 $q->where('p.PersonName', 'like', "%{$request->search}%")->orWhere('p.ShortName', 'like', "%{$request->search}%")->orWhere('p.EmployeeCode', 'like', "%{$request->search}%")->orWhere('p.ZKUserID', 'like', "%{$request->search}%")->orWhere('des.DesignationName', 'like', "%{$request->search}%");
             }))
@@ -46,13 +48,13 @@ class RosterPersonController extends Controller
 
     public function edit(int $id)
     {
-        $person = DB::table('tblRosterPerson')->where('RosterPersonID', $id)->firstOrFail();
+        $person = DB::table('tblRosterPerson')->where('CampusRole', '!=', 'Student')->where('RosterPersonID', $id)->firstOrFail();
         return view('roster.people.form', $this->formData($person));
     }
 
     public function update(Request $request, int $id)
     {
-        $person = DB::table('tblRosterPerson')->where('RosterPersonID', $id)->firstOrFail();
+        $person = DB::table('tblRosterPerson')->where('CampusRole', '!=', 'Student')->where('RosterPersonID', $id)->firstOrFail();
         $data = $this->validated($request, $person);
         $hadAccount = User::where('RosterPersonID', $id)->exists();
         DB::transaction(function () use ($data, $request, $id, $person, $hadAccount) {
@@ -72,34 +74,61 @@ class RosterPersonController extends Controller
     public function destroy(Request $request, int $id)
     {
         try {
-            $reason = DB::transaction(function () use ($id) {
+            $temporaryPunchDeletion = TemporaryEmployeePunchDeletion::enabled();
+            $delete = fn () => DB::transaction(function () use ($id, $request, $temporaryPunchDeletion) {
                 $person = DB::table('tblRosterPerson')->where('RosterPersonID', $id)->lockForUpdate()->first();
                 abort_unless($person, 404);
                 if (!in_array($person->CampusRole, ['Faculty', 'Staff'], true)) {
                     return 'Only faculty and employee records can be deleted here.';
                 }
-                if (DB::table('users')->where('RosterPersonID', $id)->exists()) {
-                    return 'This employee has a linked login account. Keep the record inactive until the account is handled.';
-                }
-                if (DB::table('tblRosterAssignment')->where(fn ($query) => $query->where('RosterPersonID', $id)->orWhere('ProxyPersonID', $id))->exists()) {
-                    return 'This employee is referenced by roster duties. Keep the record inactive to preserve those duties.';
-                }
-                if (DB::table('tblTeacherAttendanceCorrection')->where('RosterPersonID', $id)->exists() || DB::table('tblCampusAttendanceApproval')->where('RosterPersonID', $id)->exists()) {
-                    return 'This employee has attendance corrections or approvals. Keep the record inactive to preserve attendance history.';
-                }
                 $biometricId = DailyPunches::biometricKey($person->ZKUserID);
-                if ($biometricId !== null && DB::table('tblAttendanceLog')->where('EmployeeID', $biometricId)->exists()) {
-                    return 'This employee has biometric attendance records. Keep the record inactive to preserve attendance history.';
-                }
-                if ($person->SourceTeacherID && DB::table('tblTeacher')->where('TeacherID', $person->SourceTeacherID)->exists()) {
-                    return 'This employee is linked to a legacy teacher record. Keep the record inactive until that link is reviewed.';
+                if (!$temporaryPunchDeletion) {
+                    if (DB::table('users')->where('RosterPersonID', $id)->exists()) return 'This employee has a linked login account. Open Edit and remove the linked login account before deleting the employee.';
+                    if (DB::table('tblRosterAssignment')->where(fn ($query) => $query->where('RosterPersonID', $id)->orWhere('ProxyPersonID', $id))->exists()) return 'This employee is referenced by roster duties. Keep the record inactive to preserve those duties.';
+                    if (DB::table('tblTeacherAttendanceCorrection')->where('RosterPersonID', $id)->exists() || DB::table('tblCampusAttendanceApproval')->where('RosterPersonID', $id)->exists()) return 'This employee has attendance corrections or approvals. Keep the record inactive to preserve attendance history.';
+                    if ($biometricId !== null && DB::table('tblAttendanceLog')->where('EmployeeID', $biometricId)->exists()) return 'This employee has biometric attendance records. Keep the record inactive to preserve attendance history.';
+                    if ($person->SourceTeacherID && DB::table('tblTeacher')->where('TeacherID', $person->SourceTeacherID)->exists()) return 'This employee is linked to a legacy teacher record. Keep the record inactive until that link is reviewed.';
+                } else {
+                    if (!$request->boolean('confirm_punch_deletion')) return 'Confirm permanent deletion of the employee, linked login, attendance and own roster records.';
+                    $account = User::where('RosterPersonID', $id)->lockForUpdate()->first();
+                    if ($account && ($account->isSuperAdmin() || (int) $account->id === (int) $request->user()->id)) return 'Your own account or a super-admin account cannot be deleted here.';
+                    if (\Illuminate\Support\Facades\Schema::hasColumn('tblRosterAssignment', 'MakeupOfRosterAssignmentID')) {
+                        $owned = DB::table('tblRosterAssignment')->where('RosterPersonID', $id)->select('RosterAssignmentID');
+                        if (DB::table('tblRosterAssignment')->whereIn('MakeupOfRosterAssignmentID', $owned)->where('RosterPersonID', '!=', $id)->exists()) return 'Another employee has a makeup class linked to this roster. No records were deleted.';
+                    }
+                    if (DB::table('tblRosterAssignment')->where('RosterPersonID', $id)->whereNotNull('ProxyPersonID')->where('ProxyPersonID', '!=', $id)->exists()) return 'This employee has roster records shared with a proxy. No records were deleted.';
+                    $deletion = app(TemporaryEmployeePunchDeletion::class);
+                    $counts = $deletion->deleteFor($person, true);
+                    $counts['attendance_corrections_deleted'] = DB::table('tblTeacherAttendanceCorrection')->where('RosterPersonID', $id)->delete();
+                    $counts['attendance_approvals_deleted'] = DB::table('tblCampusAttendanceApproval')->where('RosterPersonID', $id)->delete();
+                    $counts['other_roster_proxy_links_removed'] = DB::table('tblRosterAssignment')->where('ProxyPersonID', $id)->where('RosterPersonID', '!=', $id)->update(['ProxyPersonID' => null]);
+                    $ownedRosterIds = DB::table('tblRosterAssignment')->where('RosterPersonID', $id)->pluck('RosterAssignmentID')->all();
+                    $deletion->assertNoForeignReferences('tblRosterAssignment', 'RosterAssignmentID', $ownedRosterIds, $id);
+                    $counts['roster_records_deleted'] = DB::table('tblRosterAssignment')->where('RosterPersonID', $id)->delete();
+                    if ($person->SourceTeacherID && \Illuminate\Support\Facades\Schema::hasTable('tblRoutine')) {
+                        if (\Illuminate\Support\Facades\Schema::hasColumn('tblRoutine', 'ProxyTeacherID')) $counts['other_legacy_proxy_links_removed'] = DB::table('tblRoutine')->where('ProxyTeacherID', $person->SourceTeacherID)->where('TeacherID', '!=', $person->SourceTeacherID)->update(['ProxyTeacherID' => null]);
+                        $counts['legacy_routines_deleted'] = DB::table('tblRoutine')->where('TeacherID', $person->SourceTeacherID)->delete();
+                    }
+                    if ($account) {
+                        $deletion->assertNoForeignReferences('users', 'id', [$account->id]);
+                        app(PermissionManagementController::class)->deleteAccountWithEmployee($request, $account);
+                    }
+                    if ($person->SourceTeacherID) {
+                        $deletion->assertNoForeignReferences('tblTeacher', 'TeacherID', [$person->SourceTeacherID]);
+                        DB::table('tblTeacher')->where('TeacherID', $person->SourceTeacherID)->delete();
+                    }
+                    $deletion->assertNoForeignReferences('tblRosterPerson', 'RosterPersonID', [$id]);
+                    $request->attributes->set('activity_after', $counts + ['employee_deleted' => true, 'login_deleted' => (bool) $account]);
                 }
                 DB::table('tblRosterPerson')->where('RosterPersonID', $id)->delete();
                 return null;
             });
+            $reason = $temporaryPunchDeletion ? app(ZktTransactionLock::class)->run($delete) : $delete();
         } catch (QueryException $exception) {
             report($exception);
             return back()->with('error', 'This employee could not be deleted. Check for related records and keep them inactive if necessary.');
+        } catch (\RuntimeException $exception) {
+            return back()->with('error', $exception->getMessage());
         }
 
         return $reason ? back()->with('error', $reason) : redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'profile.edit')->with('success', 'Employee permanently deleted.');
@@ -119,13 +148,30 @@ class RosterPersonController extends Controller
             'Status' => ['required', 'boolean'],
             'AccountEmail' => ['nullable', 'email', Rule::unique('users', 'email')->ignore($account?->id)],
             'AccountPassword' => [$account ? 'nullable' : 'required_with:AccountEmail', 'nullable', 'string', 'min:8', 'confirmed'],
+            'remove_account' => ['nullable', 'boolean'],
             'AccessRoleID' => [$person ? 'sometimes' : 'required', 'nullable', 'integer', 'exists:access_roles,id'],
         ]);
+
+        if ($account && $request->exists('AccountEmail') && !$request->filled('AccountEmail') && !$request->boolean('remove_account')) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['AccountEmail' => 'To remove this login, select “Remove linked login account” and save. Otherwise enter a login email.']);
+        }
+        if ($request->boolean('remove_account') && $request->filled('AccountPassword')) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['AccountPassword' => 'Do not enter a new password when removing the login account.']);
+        }
+
+        if (!empty($data['ZKUserID']) && $data['ZKUserID'] !== $person?->ZKUserID && ($key = DailyPunches::biometricKey($data['ZKUserID'])) !== null) {
+            foreach (DB::table('tblRosterPerson')->whereNotNull('ZKUserID')->get(['RosterPersonID', 'ZKUserID']) as $other) {
+                if ((int) $other->RosterPersonID !== (int) ($person?->RosterPersonID ?? 0) && DailyPunches::biometricKey($other->ZKUserID) === $key) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['ZKUserID' => 'This ZKT user ID is already assigned to another person, including students.']);
+                }
+            }
+        }
 
         $personRoleId = $person?->access_role_id;
         if (array_key_exists('AccessRoleID', $data) && $data['AccessRoleID'] !== null) {
             $role = DB::table('access_roles')->where('id', $data['AccessRoleID'])->first();
             if (!$role->attendance_category) throw \Illuminate\Validation\ValidationException::withMessages(['AccessRoleID' => 'Set an attendance category for this role in Roles & Permissions first.']);
+            if ($role->attendance_category === 'Student') throw \Illuminate\Validation\ValidationException::withMessages(['AccessRoleID' => 'Use Student Management to register students.']);
             $changed = !$person || (int) $personRoleId !== (int) $role->id;
             if ($account && $changed && !$request->user()->hasPermission('permissions.manage')) abort(403);
             $data['CampusRole'] = $changed ? $role->attendance_category : $person->CampusRole;
@@ -146,7 +192,7 @@ class RosterPersonController extends Controller
         // Account credentials are stored in the users table, never on the
         // roster-person record. Keeping them out of this payload also avoids
         // inserting an unhashed password into the roster table.
-        return Arr::except($data, ['AccountEmail', 'AccountPassword', 'AccountPassword_confirmation', 'AccessRoleID'])
+        return Arr::except($data, ['AccountEmail', 'AccountPassword', 'AccountPassword_confirmation', 'AccessRoleID', 'remove_account'])
             + $this->names($request)
             + ['RunsRoster' => $request->WorkMode !== 'Normal'];
     }
@@ -155,6 +201,11 @@ class RosterPersonController extends Controller
     {
         $email = $request->input('AccountEmail');
         $account = User::where('RosterPersonID', $personId)->first();
+        if ($request->boolean('remove_account')) {
+            abort_unless($account, 404);
+            app(PermissionManagementController::class)->deleteEmployeeAccount($request, $account);
+            return;
+        }
         if (!$email) return;
         $person = DB::table('tblRosterPerson')->where('RosterPersonID', $personId)->first();
         // Updating a person's details must not silently change an existing

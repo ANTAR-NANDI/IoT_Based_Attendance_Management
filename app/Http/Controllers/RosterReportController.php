@@ -18,7 +18,7 @@ class RosterReportController extends Controller
         $rows = $personIds->isNotEmpty() ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all())) : collect();
         $summary = $this->summaryFor($rows);
 
-        $people = DB::table('tblRosterPerson')->orderBy('PersonName')->get(['RosterPersonID', 'PersonName', 'EmployeeCode', 'RoleName', 'Status']);
+        $people = DB::table('tblRosterPerson')->where('CampusRole', '!=', 'Student')->orderBy('PersonName')->get(['RosterPersonID', 'PersonName', 'EmployeeCode', 'RoleName', 'Status']);
         return view('roster.reports.index', compact('rows', 'summary', 'fromDate', 'toDate', 'people', 'personIds'));
     }
 

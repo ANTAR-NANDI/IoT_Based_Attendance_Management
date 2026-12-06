@@ -62,6 +62,27 @@ class PermissionEnforcementTest extends TestCase
         $this->assertStringContainsString('Faculty-wise Attendance', $html);
         $this->assertStringNotContainsString('Holiday Management', $html);
         $this->assertStringNotContainsString('Roles &amp; Permissions', $html);
+        $this->assertStringContainsString('<details class="sidebar-module"', $html);
+        $this->assertStringNotContainsString('Student Management', $html);
+    }
+
+    public function test_sidebar_opens_section_for_current_report(): void
+    {
+        $user = $this->user(['permission_overrides' => json_encode(['report.view' => true])]);
+        $this->actingAs($user);
+        request()->setRouteResolver(fn () => Route::getRoutes()->getByName('reports.teacher-monthly'));
+        $html = view('partials.sidebar')->render();
+        $this->assertMatchesRegularExpression('/<details class="sidebar-module"\s+open\s*>\s*<summary[^>]*>.*?Reports/s', $html);
+    }
+
+    public function test_sidebar_highlights_only_the_current_enrollment_page(): void
+    {
+        $user = $this->user(['permission_overrides' => json_encode(['student.view' => true, 'student.add' => true])]);
+        $this->actingAs($user);
+        request()->setRouteResolver(fn () => Route::getRoutes()->getByName('student-enrollments.create'));
+        $html = view('partials.sidebar')->render();
+        $this->assertSame(1, substr_count($html, 'aria-current="page"'));
+        $this->assertMatchesRegularExpression('/<a[^>]+aria-current="page"[^>]*>.*?Enroll Student<\/span>/s', $html);
     }
 
     public function test_report_settings_are_restricted_and_branding_is_rendered_in_pdf(): void

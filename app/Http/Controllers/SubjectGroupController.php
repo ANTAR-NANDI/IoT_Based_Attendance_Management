@@ -44,6 +44,10 @@ class SubjectGroupController extends Controller
         if (((int) $group->DepartmentID !== (int) $request->DepartmentID || (int) $group->BatchID !== (int) $request->BatchID) && DB::table('tblRosterAssignment')->where('SubjectGroupID', $id)->exists()) {
             throw \Illuminate\Validation\ValidationException::withMessages(['DepartmentID' => 'A group used by routines cannot be moved to another department or batch.']);
         }
+        if (((int) $group->DepartmentID !== (int) $request->DepartmentID || (int) $group->BatchID !== (int) $request->BatchID) && \Illuminate\Support\Facades\Schema::hasTable('students') && DB::table('students')->where('group_id', $id)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['DepartmentID' => 'A group assigned to students cannot be moved to another department or batch.']);
+        }
+        if (((int) $group->DepartmentID !== (int) $request->DepartmentID || (int) $group->BatchID !== (int) $request->BatchID) && \Illuminate\Support\Facades\Schema::hasTable('student_subject_enrollments') && DB::table('student_subject_enrollments')->where('group_id', $id)->exists()) throw \Illuminate\Validation\ValidationException::withMessages(['DepartmentID' => 'A group used by enrollments cannot be moved to another department or batch.']);
         DB::table('tblSubjectGroup')->where('SubjectGroupID', $id)->update($this->validateData($request, $id) + ['updated_at' => now()]);
         return redirect()->route('subject-groups.index')->with('success', 'Group updated successfully.');
     }
@@ -51,6 +55,8 @@ class SubjectGroupController extends Controller
     public function destroy(int $id)
     {
         if (DB::table('tblRosterAssignment')->where('SubjectGroupID', $id)->exists()) return back()->with('error', 'This group is used by a routine. Set it inactive instead.');
+        if (\Illuminate\Support\Facades\Schema::hasTable('students') && DB::table('students')->where('group_id', $id)->exists()) return back()->with('error', 'This group is assigned to students. Set it inactive instead.');
+        if (\Illuminate\Support\Facades\Schema::hasTable('student_subject_enrollments') && DB::table('student_subject_enrollments')->where('group_id', $id)->exists()) return back()->with('error', 'This group is used by student enrollments. Set it inactive instead.');
         DB::table('tblSubjectGroup')->where('SubjectGroupID', $id)->delete();
         return back()->with('success', 'Group removed successfully.');
     }

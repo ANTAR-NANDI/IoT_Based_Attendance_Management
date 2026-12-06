@@ -49,6 +49,10 @@ class DepartmentSectionController extends Controller
         if (((int) $section->DepartmentID !== (int) $request->DepartmentID || (int) $section->BatchID !== (int) $request->BatchID) && DB::table('tblRosterAssignment')->where('AcademicSectionID', $id)->exists()) {
             throw \Illuminate\Validation\ValidationException::withMessages(['BatchID' => 'A section used by a makeup class cannot be moved to another department or batch.']);
         }
+        if (((int) $section->DepartmentID !== (int) $request->DepartmentID || (int) $section->BatchID !== (int) $request->BatchID) && \Illuminate\Support\Facades\Schema::hasTable('students') && DB::table('students')->where('section_id', $id)->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['BatchID' => 'A section assigned to students cannot be moved to another department or batch.']);
+        }
+        if (((int) $section->DepartmentID !== (int) $request->DepartmentID || (int) $section->BatchID !== (int) $request->BatchID) && \Illuminate\Support\Facades\Schema::hasTable('student_subject_enrollments') && DB::table('student_subject_enrollments')->where('section_id', $id)->exists()) throw \Illuminate\Validation\ValidationException::withMessages(['BatchID' => 'A section used by enrollments cannot be moved to another department or batch.']);
         DB::table('tblAcademicSection')->where('AcademicSectionID', $id)->update($this->validateData($request, $id) + ['updated_at' => now()]);
         return redirect()->route('department-sections.index')->with('success', 'Department section updated successfully.');
     }
@@ -56,6 +60,8 @@ class DepartmentSectionController extends Controller
     public function destroy(int $id)
     {
         if (DB::table('tblRosterAssignment')->where('AcademicSectionID', $id)->exists()) return back()->with('error', 'This section is used by a makeup class. Set it inactive instead.');
+        if (\Illuminate\Support\Facades\Schema::hasTable('students') && DB::table('students')->where('section_id', $id)->exists()) return back()->with('error', 'This section is assigned to students. Set it inactive instead.');
+        if (\Illuminate\Support\Facades\Schema::hasTable('student_subject_enrollments') && DB::table('student_subject_enrollments')->where('section_id', $id)->exists()) return back()->with('error', 'This section is used by student enrollments. Set it inactive instead.');
         DB::table('tblAcademicSection')->where('AcademicSectionID', $id)->delete();
         return back()->with('success', 'Department section removed successfully.');
     }

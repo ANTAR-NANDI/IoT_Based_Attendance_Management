@@ -46,6 +46,12 @@ class PermissionManagementController extends Controller
             foreach (User::where('access_role_id', $id)->get() as $member) $this->guardUser($request, $member);
         }
         $data = $this->roleData($request, $id);
+        if (!empty($data['attendance_category']) && $data['attendance_category'] !== $item->attendance_category && \Illuminate\Support\Facades\Schema::hasTable('students')) {
+            $people = DB::table('tblRosterPerson')->where('access_role_id', $id);
+            if (($data['attendance_category'] === 'Student' && (clone $people)->where('CampusRole', '!=', 'Student')->exists()) || ($data['attendance_category'] !== 'Student' && (clone $people)->where('CampusRole', 'Student')->exists())) {
+                throw ValidationException::withMessages(['attendance_category' => 'A role assigned to employees cannot be changed to Student, or vice versa. Reassign those people first.']);
+            }
+        }
         DB::transaction(function () use ($request, $item, $id, $data) {
             DB::table('access_roles')->where('id', $id)->update($data + ['updated_at' => now()]);
             if (!empty($data['attendance_category']) && $data['attendance_category'] !== $item->attendance_category) {
@@ -94,6 +100,11 @@ class PermissionManagementController extends Controller
         if ($user->RosterPersonID && $after['access_role_id'] && (int) $after['access_role_id'] !== (int) $user->access_role_id && !DB::table('access_roles')->where('id', $after['access_role_id'])->value('attendance_category')) {
             throw ValidationException::withMessages(['access_role_id' => 'Set an attendance category for this role first.']);
         }
+        if ($user->RosterPersonID && $after['access_role_id'] && \Illuminate\Support\Facades\Schema::hasTable('students')) {
+            $category = DB::table('access_roles')->where('id', $after['access_role_id'])->value('attendance_category');
+            $personCategory = DB::table('tblRosterPerson')->where('RosterPersonID', $user->RosterPersonID)->value('CampusRole');
+            if ($category && (($category === 'Student') !== ($personCategory === 'Student'))) throw ValidationException::withMessages(['access_role_id' => 'Student and employee identities must be managed separately.']);
+        }
         DB::transaction(function () use ($request, $user, $before, $after) {
             DB::table('users')->where('id', $user->id)->update(['access_role_id' => $after['access_role_id'], 'permission_overrides' => json_encode($after['overrides']), 'updated_at' => now()]);
             $category = $after['access_role_id'] ? DB::table('access_roles')->where('id', $after['access_role_id'])->value('attendance_category') : null;
@@ -120,6 +131,41 @@ class PermissionManagementController extends Controller
         $after = ['access_role_id' => $roleId, 'overrides' => $overrides];
         DB::table('users')->where('id', $user->id)->update(['access_role_id' => $roleId, 'updated_at' => now()]);
         $this->audit($request, 'user.role.updated', 'user', $user->id, $before, $after);
+    }
+
+    /** Remove an explicitly selected employee login without removing the employee. */
+    public function deleteEmployeeAccount(Request $request, User $user): void
+    {
+        abort_unless($request->user()->hasPermission('permissions.manage'), 403);
+        $this->removeEmployeeAccount($request, $user);
+    }
+
+    /** Employee deletion also removes its ordinary login; privileged accounts remain protected. */
+    public function deleteAccountWithEmployee(Request $request, User $user): void
+    {
+        abort_unless($request->user()->hasPermission('employee.delete'), 403);
+        $this->removeEmployeeAccount($request, $user);
+    }
+
+    private function removeEmployeeAccount(Request $request, User $user): void
+    {
+        $this->guardUser($request, $user);
+        $hasBackOfficeAccess = $user->role !== 'employee' || $user->access_role_id || collect(json_decode($user->permission_overrides ?? '{}', true) ?: [])->contains(true);
+        if ($hasBackOfficeAccess && !$request->user()->isSuperAdmin()) {
+            throw ValidationException::withMessages(['remove_account' => 'Only a super admin may remove an account with administrative access.']);
+        }
+        if ((\Illuminate\Support\Facades\Schema::hasTable('tblCampusAttendanceApproval') && DB::table('tblCampusAttendanceApproval')->where('ApprovedByUserID', $user->id)->exists()) || (\Illuminate\Support\Facades\Schema::hasTable('tblTeacherAttendanceCorrection') && DB::table('tblTeacherAttendanceCorrection')->where('CorrectedByUserID', $user->id)->exists())) {
+            throw ValidationException::withMessages(['remove_account' => 'This login is recorded as the author of attendance approvals or corrections and cannot be deleted.']);
+        }
+        $before = ['name' => $user->name, 'email' => $user->email, 'role' => $user->role, 'access_role_id' => $user->access_role_id, 'RosterPersonID' => $user->RosterPersonID];
+        $id = $user->id;
+        try {
+            $user->delete();
+        } catch (\Illuminate\Database\QueryException $exception) {
+            report($exception);
+            throw ValidationException::withMessages(['remove_account' => 'The login account could not be removed because it may be referenced by other records. No changes were saved.']);
+        }
+        $this->audit($request, 'user.account.deleted', 'user', $id, $before, null);
     }
 
     private function roleData(Request $request, ?int $id = null): array

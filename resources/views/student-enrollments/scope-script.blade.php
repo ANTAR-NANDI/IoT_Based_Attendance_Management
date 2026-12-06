@@ -1,0 +1,6 @@
+<script>
+const department=document.getElementById('department'),batch=document.getElementById('batch'),student=document.getElementById('student'),type=document.getElementById('enrollment-type');
+function filterEnrollmentOptions(){for(const id of ['batch','subject','section','group']){const select=document.getElementById(id);[...select.options].slice(1).forEach(o=>{const valid=!!department.value&&o.dataset.department===department.value&&(!['section','group'].includes(id)||(!!batch.value&&o.dataset.batch===batch.value));o.hidden=o.disabled=!valid});if(select.selectedOptions[0]?.disabled)select.value=''}}
+function useStudentPlacement(){if(!student||!type||type.value!=='Regular')return;const option=student.selectedOptions[0];if(!option?.value)return;department.value=option.dataset.department||'';filterEnrollmentOptions();batch.value=option.dataset.batch||'';filterEnrollmentOptions();document.getElementById('section').value=option.dataset.section||'';document.getElementById('group').value=option.dataset.group||''}
+department.addEventListener('change',filterEnrollmentOptions);batch.addEventListener('change',filterEnrollmentOptions);if(student)student.addEventListener('change',useStudentPlacement);if(type)type.addEventListener('change',useStudentPlacement);filterEnrollmentOptions();
+</script>

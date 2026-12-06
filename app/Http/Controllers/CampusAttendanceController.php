@@ -60,6 +60,7 @@ class CampusAttendanceController extends Controller
             ->leftJoin('tblDepartment as d', 'p.DepartmentID', '=', 'd.DepartmentID')
             ->leftJoin('tblDesignation as des', 'p.DesignationID', '=', 'des.DesignationID')
             ->where('p.Status', 1)
+            ->where('p.CampusRole', '!=', 'Student')
             ->select('p.*', 'd.DepartmentName as SelectedDepartment', 'des.DesignationName as SelectedDesignation')
             ->orderBy('p.PersonName')
             ->get();

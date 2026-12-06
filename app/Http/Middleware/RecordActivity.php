@@ -44,6 +44,7 @@ class RecordActivity
             // Permission changes are logged with full before/after data by the permission service.
             if (!Str::is('permissions.*', $name) || $failed) {
                 $after = $mutation && !$failed ? ActivityLog::snapshot($target, $lookupId ?: $id) : null;
+                if ($mutation && !$failed && $request->attributes->has('activity_after')) $after = $request->attributes->get('activity_after');
                 ActivityLog::record($request, $module, $action, $failed ? 'Failed' : 'Successful', $action.' · '.$name, $id, $before, $after);
             }
             return $response;
@@ -59,6 +60,8 @@ class RecordActivity
             Str::is('permissions.*', $name) => 'Permissions',
             Str::is('roster.assignments.*', $name), Str::is('roster.rotation.*', $name) => 'Routine',
             Str::is('roster.people.*', $name) => 'Employee',
+            Str::is('students.*', $name) => 'Student',
+            Str::is('student-enrollments.*', $name) => 'Student enrollment',
             Str::is('holidays.*', $name) => 'Holiday',
             Str::is('makeup-classes.*', $name) => 'Makeup class',
             Str::is('reports.teacher-daily-attendance.corrections.*', $name), $name === 'campus-attendance.approval' => 'Attendance',
@@ -78,6 +81,8 @@ class RecordActivity
         }
         return match (true) {
             Str::is('report-settings.*', $name) => ['report_settings', 'id', ['id', 'organization_name', 'address', 'footer_text', 'logo_mime']],
+            Str::is('student-enrollments.*', $name) && !Str::is('student-enrollments.bulk.*', $name) => ['student_subject_enrollments', 'id', ['id', 'student_id', 'subject_id', 'department_id', 'batch_id', 'section_id', 'group_id', 'enrollment_type', 'start_date', 'end_date', 'remarks']],
+            Str::is('students.*', $name) && !Str::contains($name, '.import.') => ['students', 'id', ['id', 'roster_person_id', 'student_id', 'department_id', 'batch_id', 'section_id', 'group_id']],
             Str::is('holidays.*', $name) && $name !== 'holidays.weekly-settings.update' => ['tblHolidaySetup', 'id', ['id', 'HolidayName', 'holidaydate', 'type']],
             Str::is('roster.people.*', $name) && !Str::contains($name, '.import.') => ['tblRosterPerson', 'RosterPersonID', ['RosterPersonID', 'PersonName', 'EmployeeCode', 'DepartmentID', 'DesignationID', 'CampusRole', 'WorkMode', 'Status']],
             Str::is('roster.assignments.*', $name), Str::is('makeup-classes.*', $name) => ['tblRosterAssignment', 'RosterAssignmentID', ['RosterAssignmentID', 'RosterDate', 'RosterPersonID', 'ProxyPersonID', 'DepartmentID', 'BatchID', 'AcademicSectionID', 'SubjectGroupID', 'SubjectID', 'RosterLocationID', 'AssignmentType', 'StartTime', 'EndTime', 'Status']],

@@ -20,7 +20,7 @@ class DashboardController extends RosterReportController
         $toDate = $request->input('to_date', $fromDate);
         $statusFromDate = $request->input('status_from_date', $fromDate);
         $statusToDate = $request->input('status_to_date', $statusFromDate);
-        $totalRosterPeople = DB::table('tblRosterPerson')->where('Status', 1)->count();
+        $totalRosterPeople = DB::table('tblRosterPerson')->where('Status', 1)->where('CampusRole', '!=', 'Student')->count();
         $totalDevices = DB::table('tblDevice')->where('Status', 1)->count();
         $totalRosterShifts = DB::table('tblRosterShift')->where('Status', 1)->count();
         $todayAssignments = DB::table('tblRosterAssignment')
@@ -28,7 +28,7 @@ class DashboardController extends RosterReportController
             ->where('Status', 'Active')
             ->count();
         $reportLocations = DB::table('tblRosterLocation')->where('Status', 1)->orderBy('LocationName')->get();
-        $reportPeople = DB::table('tblRosterPerson')->where('Status', 1)->orderBy('PersonName')->get();
+        $reportPeople = DB::table('tblRosterPerson')->where('Status', 1)->where('CampusRole', '!=', 'Student')->orderBy('PersonName')->get();
         $attendanceRows = $this->attendanceRows($fromDate, $toDate);
         // Use the same rule as the Teacher Attendance Report: a punch from
         // any machine makes an active faculty member present, even if late.

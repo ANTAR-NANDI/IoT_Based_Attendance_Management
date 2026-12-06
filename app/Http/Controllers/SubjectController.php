@@ -134,6 +134,12 @@ class SubjectController extends Controller
         ]);
         $this->ensureUniqueSection($request, (int) $id);
 
+        $existing = DB::table('tblSubject')->where('SubjectID', $id)->first();
+        if ($existing && \Illuminate\Support\Facades\Schema::hasTable('student_subject_enrollments') && DB::table('student_subject_enrollments')->where('subject_id', $id)->exists()
+            && ((int) $existing->DepartmentID !== (int) $request->DepartmentID || trim($existing->Code) !== trim((string) $request->Code) || (int) $existing->SubjectSectionID !== (int) $request->SubjectSectionID)) {
+            throw ValidationException::withMessages(['Code' => 'A subject used by student enrollments cannot change its code, department or teaching section.']);
+        }
+
         try {
 
             DB::table('tblSubject')

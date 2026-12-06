@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use App\Support\ZktTransactionLock;
 
 class SyncZktAttendance extends Command
 {
@@ -12,6 +13,16 @@ class SyncZktAttendance extends Command
     protected $description = 'Copy new ZKT iclock_transaction punches into tblAttendanceLog';
 
     public function handle(): int
+    {
+        try {
+            return app(ZktTransactionLock::class)->run(fn () => $this->syncPunches());
+        } catch (\RuntimeException $exception) {
+            $this->error($exception->getMessage());
+            return self::FAILURE;
+        }
+    }
+
+    private function syncPunches(): int
     {
         $imported = 0;
         $skipped = 0;
