@@ -20,8 +20,18 @@ class RoutineImportController extends Controller
         ]);
     }
 
-    public function template()
+    public function template(Request $request)
     {
+        $scope = $request->validate([
+            'DepartmentID' => ['required', 'integer', 'exists:tblDepartment,DepartmentID'],
+            'BatchID' => ['required', 'integer', Rule::exists('tblBatch', 'BatchID')->where('DepartmentID', $request->input('DepartmentID'))->where('Status', 1)],
+        ]);
+        $groups = DB::table('tblSubjectGroup')->where('Status', 1)
+            ->where('DepartmentID', $scope['DepartmentID'])->where('BatchID', $scope['BatchID'])
+            ->orderBy('SubjectGroupName')->get(['SubjectGroupID', 'SubjectGroupName']);
+        $sections = DB::table('tblAcademicSection')->where('Status', 1)
+            ->where('DepartmentID', $scope['DepartmentID'])->where('BatchID', $scope['BatchID'])
+            ->orderBy('AcademicSectionName')->get(['AcademicSectionID', 'AcademicSectionName']);
         $template = public_path('templates/routine-import-template.xlsx');
         $teachers = DB::table('tblRosterPerson')
             ->where('Status', 1)
@@ -31,7 +41,8 @@ class RoutineImportController extends Controller
             ->orderBy('EmployeeCode')
             ->get(['PersonName', 'ShortName', 'EmployeeCode']);
         $subjects = DB::table('tblSubject as subject')
-            ->join('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+            ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+            ->where('subject.DepartmentID', $scope['DepartmentID'])
             ->orderBy('subject.Code')
             ->orderBy('section.SubjectSectionName')
             ->get(['subject.Code', 'section.SubjectSectionName']);
@@ -40,7 +51,7 @@ class RoutineImportController extends Controller
             ->orderBy('LocationName')
             ->get(['RosterLocationID', 'LocationName']);
 
-        return response()->streamDownload(function () use ($template, $teachers, $subjects, $rooms) {
+        return response()->streamDownload(function () use ($template, $teachers, $subjects, $rooms, $groups, $sections) {
             $temporaryTemplate = tempnam(storage_path('app'), 'routine-template-');
 
             try {
@@ -48,7 +59,7 @@ class RoutineImportController extends Controller
                     throw new \RuntimeException('The Excel template could not be prepared.');
                 }
 
-                $this->refreshLookupWorksheets($temporaryTemplate, $teachers->all(), $subjects->all(), $rooms->all());
+                $this->refreshLookupWorksheets($temporaryTemplate, $teachers->all(), $subjects->all(), $rooms->all(), $groups->all(), $sections->all());
                 readfile($temporaryTemplate);
             } finally {
                 if ($temporaryTemplate && file_exists($temporaryTemplate)) {
@@ -63,7 +74,7 @@ class RoutineImportController extends Controller
     }
 
     /** Refreshes the live dropdown lookup sheets before the Excel template is downloaded. */
-    private function refreshLookupWorksheets(string $path, array $teachers, array $subjects, array $rooms): void
+    private function refreshLookupWorksheets(string $path, array $teachers, array $subjects, array $rooms, array $groups, array $sections): void
     {
         if (!class_exists(\ZipArchive::class)) {
             throw new \RuntimeException('Excel template downloads need the PHP ZIP extension.');
@@ -78,6 +89,49 @@ class RoutineImportController extends Controller
             if ($zip->getFromName('xl/worksheets/sheet1.xml') === false) {
                 throw new \RuntimeException('The Excel template is missing a required worksheet.');
             }
+            $workbook = $zip->getFromName('xl/workbook.xml');
+            $relationships = $zip->getFromName('xl/_rels/workbook.xml.rels');
+            $types = $zip->getFromName('[Content_Types].xml');
+            $sheet = $zip->getFromName('xl/worksheets/sheet1.xml');
+            if ($workbook === false || $relationships === false || $types === false || $sheet === false) {
+                throw new \RuntimeException('The Excel template is missing workbook metadata.');
+            }
+            $workbook = str_replace('</x:sheets>', '<x:sheet name="Groups" sheetId="6" r:id="rIdRoutineGroups" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><x:sheet name="Sections" sheetId="7" r:id="rIdRoutineSections" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></x:sheets>', $workbook, $workbookChanges);
+            $relationships = str_replace('</Relationships>', '<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet6.xml" Id="rIdRoutineGroups"/><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet7.xml" Id="rIdRoutineSections"/></Relationships>', $relationships, $relationshipChanges);
+            $types = str_replace('</Types>', '<Override PartName="/xl/worksheets/sheet6.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet7.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>', $types, $typeChanges);
+            $lastSectionRow = max(2, count($sections) + 1);
+            $sheet = str_replace('Lists!$E$2:$E$10', 'Sections!$A$2:$A$'.$lastSectionRow, $sheet, $sectionValidationChanges);
+            $lastGroupRow = max(2, count($groups) + 1);
+            // The workbook's original reference ranges end at row 1000.
+            // Expand them when the live lists grow beyond that limit.
+            foreach (['Teachers' => count($teachers), 'Subjects' => count($subjects), 'Rooms' => count($rooms)] as $name => $count) {
+                $lastRow = max(1000, $count + 1);
+                if ($lastRow > 1000) {
+                    $sheet = str_replace($name.'!$A$2:$A$1000', $name.'!$A$2:$A$'.$lastRow, $sheet);
+                    $sheet = str_replace($name.'!$B$2:$B$1000', $name.'!$B$2:$B$'.$lastRow, $sheet);
+                    $sheet = str_replace($name.'!$A$2:$C$1000', $name.'!$A$2:$C$'.$lastRow, $sheet);
+                }
+            }
+            $validation = '<x:dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="N2:N501"><x:formula1>Groups!$A$2:$A$'.$lastGroupRow.'</x:formula1></x:dataValidation>';
+            $sheet = str_replace('</x:dataValidations>', $validation.'</x:dataValidations>', $sheet, $validationChanges);
+            $sheet = str_replace('<x:dataValidations count="9">', '<x:dataValidations count="10">', $sheet, $countChanges);
+            if (!$workbookChanges || !$relationshipChanges || !$typeChanges || !$validationChanges || !$countChanges || !$sectionValidationChanges) {
+                throw new \RuntimeException('The Excel template structure is not supported.');
+            }
+            $zip->addFromString('xl/workbook.xml', $workbook);
+            $zip->addFromString('xl/_rels/workbook.xml.rels', $relationships);
+            $zip->addFromString('[Content_Types].xml', $types);
+            $zip->addFromString('xl/worksheets/sheet1.xml', $sheet);
+            $zip->addFromString('xl/worksheets/sheet6.xml', $this->lookupWorksheetXml(
+                ['Group', 'Group ID'],
+                array_map(fn ($group) => [$group->SubjectGroupName, (string) $group->SubjectGroupID], $groups),
+                [28, 18]
+            ));
+            $zip->addFromString('xl/worksheets/sheet7.xml', $this->lookupWorksheetXml(
+                ['Section', 'Section ID'],
+                array_map(fn ($section) => [$section->AcademicSectionName, (string) $section->AcademicSectionID], $sections),
+                [28, 18]
+            ));
             $zip->addFromString('xl/worksheets/sheet2.xml', $this->lookupWorksheetXml(
                 ['Teacher Name', 'Short Name', 'Teacher Code'],
                 array_map(fn ($teacher) => [$teacher->PersonName, $teacher->ShortName, $teacher->EmployeeCode], $teachers),
@@ -169,7 +223,7 @@ class RoutineImportController extends Controller
                         'RepeatMode' => 'Weekly', 'Weekdays' => json_encode([$routine['weekday']]), 'RosterPersonID' => $routine['teacher']->RosterPersonID,
                         'ProxyPersonID' => null, 'RosterShiftID' => null, 'RosterLocationID' => $routine['room']->RosterLocationID, 'DeviceID' => $routine['room']->DeviceID,
                         'AssignmentType' => 'Class Duty', 'DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'], 'SubjectID' => $routine['subject']->SubjectID,
-                        'SubjectGroupID' => $routine['group']?->SubjectGroupID,
+                        'SubjectGroupID' => $routine['group']?->SubjectGroupID, 'AcademicSectionID' => $routine['section']?->AcademicSectionID,
                         'StartTime' => $routine['start'], 'EndTime' => $routine['end'], 'CrossesMidnight' => false,
                         'EntryEarlyMinutes' => $settings->EntryEarlyMinutes, 'EntryLateMinutes' => $settings->EntryLateMinutes,
                         'ExitEarlyMinutes' => $settings->ExitEarlyMinutes, 'ExitLateMinutes' => $settings->ExitLateMinutes,
@@ -198,11 +252,11 @@ class RoutineImportController extends Controller
         if (!$rows) throw new \RuntimeException('The Excel file has no data rows.');
         $headerRow = null;
         foreach ($rows as $index => $row) {
-            $headers = array_map(fn ($value) => strtolower(trim((string) $value)), $row);
+            $headers = array_map(fn ($value) => $this->normalizeHeader($value), $row);
             if (!array_diff($required, $headers)) { $headerRow = $index; break; }
         }
         if ($headerRow === null) throw new \RuntimeException('Use columns: Day, In Time, Out Time, Subject Code, Teacher Code, and Room Number. Subject Section, Level, Term, Section, Group, and Remarks are optional.');
-        $headers = array_map(fn ($value) => strtolower(trim((string) $value)), $rows[$headerRow]);
+        $headers = array_map(fn ($value) => $this->normalizeHeader($value), $rows[$headerRow]);
         $rows = array_slice($rows, $headerRow + 1);
 
         $result = [];
@@ -217,7 +271,7 @@ class RoutineImportController extends Controller
             $normalizedSubjectCode = strtoupper(preg_replace('/\s+/', '', ltrim($subjectCode, '*')));
 
             $subjectQuery = DB::table('tblSubject as subject')
-                ->join('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+                ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
                 ->where('subject.DepartmentID', $departmentId)
                 ->select('subject.*', 'section.SubjectSectionName');
             if (ctype_digit($normalizedSubjectCode)) {
@@ -248,9 +302,14 @@ class RoutineImportController extends Controller
             else $roomQuery->whereRaw("REPLACE(REPLACE(REPLACE(UPPER(l.LocationName), 'ROOM', ''), '-', ''), ' ', '') = ?", [strtoupper(str_replace([' ', '-'], '', $roomNumber))]);
             $room = $roomQuery->first();
             if (!$subject) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no section named '{$subjectSection}' in the selected department.");
+            $sectionName = trim((string) ($data['section'] ?? ''));
+            $section = null;
+            if ($sectionName !== '') {
+                $section = DB::table('tblAcademicSection')->where('Status', 1)->where('DepartmentID', $departmentId)->where('BatchID', $batchId)->whereRaw('LOWER(AcademicSectionName) = ?', [strtolower($sectionName)])->first();
+                if (!$section) throw new \RuntimeException("Row {$line}: section '{$sectionName}' was not found or is inactive for the selected department and batch.");
+            }
             $group = null;
             if ($groupName !== '') {
-                if (($subject->SubjectType ?? 'Theory') !== 'Lab') throw new \RuntimeException("Row {$line}: Group can only be selected for a lab subject.");
                 $group = DB::table('tblSubjectGroup')->where('Status', 1)->where('DepartmentID', $departmentId)->where('BatchID', $batchId)->whereRaw('LOWER(SubjectGroupName) = ?', [strtolower($groupName)])->first();
                 if (!$group) throw new \RuntimeException("Row {$line}: group '{$groupName}' was not found or is inactive.");
             }
@@ -262,11 +321,15 @@ class RoutineImportController extends Controller
                 trim((string) ($data['remarks'] ?? '')),
                 filled($data['level'] ?? null) ? 'Level '.trim((string) $data['level']) : null,
                 filled($data['term'] ?? null) ? 'Term '.trim((string) $data['term']) : null,
-                filled($data['section'] ?? null) ? 'Section '.trim((string) $data['section']) : null,
             ]);
-            $result[] = ['weekday' => $weekday, 'start' => $start, 'end' => $end, 'subject' => $subject, 'group' => $group, 'teacher' => $teacher, 'room' => $room, 'remarks' => $remarks ? implode(' | ', $remarks) : null];
+            $result[] = ['weekday' => $weekday, 'start' => $start, 'end' => $end, 'subject' => $subject, 'section' => $section, 'group' => $group, 'teacher' => $teacher, 'room' => $room, 'remarks' => $remarks ? implode(' | ', $remarks) : null];
         }
         return $result;
+    }
+
+    private function normalizeHeader(mixed $value): string
+    {
+        return strtolower(trim(preg_replace('/\s*\*\s*$/u', '', trim((string) $value))));
     }
 
     private function occurrences(string $startDate, string $endDate, int $weekday): array

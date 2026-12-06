@@ -1,0 +1,64 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Controllers\RoutineImportController;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use ReflectionMethod;
+use Tests\TestCase;
+
+class RoutineImportGroupTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
+        DB::purge('sqlite');
+        Schema::create('tblSubjectSection', function (Blueprint $t) { $t->id('SubjectSectionID'); $t->string('SubjectSectionName'); });
+        Schema::create('tblSubject', function (Blueprint $t) { $t->id('SubjectID'); $t->string('Code'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('SubjectSectionID'); $t->string('SubjectType'); });
+        Schema::create('tblRosterPerson', function (Blueprint $t) { $t->id('RosterPersonID'); $t->string('EmployeeCode'); $t->boolean('Status'); });
+        Schema::create('tblDevice', function (Blueprint $t) { $t->id('DeviceID'); $t->boolean('Status'); });
+        Schema::create('tblRosterLocation', function (Blueprint $t) { $t->id('RosterLocationID'); $t->unsignedBigInteger('DeviceID'); $t->boolean('Status'); });
+        Schema::create('tblAcademicSection', function (Blueprint $t) { $t->id('AcademicSectionID'); $t->string('AcademicSectionName'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('BatchID'); $t->boolean('Status'); });
+        Schema::create('tblSubjectGroup', function (Blueprint $t) { $t->id('SubjectGroupID'); $t->string('SubjectGroupName'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('BatchID'); $t->boolean('Status'); });
+        DB::table('tblSubjectSection')->insert(['SubjectSectionID' => 1, 'SubjectSectionName' => 'A']);
+        DB::table('tblSubject')->insert(['SubjectID' => 1, 'Code' => 'CSE101', 'DepartmentID' => 1, 'SubjectSectionID' => 1, 'SubjectType' => 'Theory']);
+        DB::table('tblRosterPerson')->insert(['RosterPersonID' => 1, 'EmployeeCode' => 'T-01', 'Status' => 1]);
+        DB::table('tblDevice')->insert(['DeviceID' => 1, 'Status' => 1]);
+        DB::table('tblRosterLocation')->insert(['RosterLocationID' => 1, 'DeviceID' => 1, 'Status' => 1]);
+        DB::table('tblAcademicSection')->insert(['AcademicSectionID' => 1, 'AcademicSectionName' => 'A', 'DepartmentID' => 1, 'BatchID' => 1, 'Status' => 1]);
+        DB::table('tblSubjectGroup')->insert(['SubjectGroupID' => 1, 'SubjectGroupName' => 'G1', 'DepartmentID' => 1, 'BatchID' => 1, 'Status' => 1]);
+    }
+
+    private function resolve(int $batch, string $section = ''): array
+    {
+        return (new ReflectionMethod(RoutineImportController::class, 'resolveRows'))->invoke(app(RoutineImportController::class), [
+            ['Day', 'In Time', 'Out Time', 'Subject Code', 'Subject Section', 'Teacher Code', 'Room Number', 'Room ID', 'Group', 'Section'],
+            ['Sunday', '09:00', '10:00', 'CSE101', 'A', 'T-01', '101', '1', 'G1', $section],
+        ], 1, $batch, '2026-01-01', '2026-01-31');
+    }
+
+    public function test_theory_subject_accepts_group_for_its_department_and_batch(): void
+    {
+        $this->assertSame(1, $this->resolve(1)[0]['group']->SubjectGroupID);
+    }
+
+    public function test_section_is_resolved_for_selected_batch(): void
+    {
+        $this->assertSame(1, $this->resolve(1, 'A')[0]['section']->AcademicSectionID);
+    }
+
+    public function test_section_from_another_batch_is_rejected(): void
+    {
+        $this->expectExceptionMessage("section 'A' was not found or is inactive");
+        $this->resolve(2, 'A');
+    }
+
+    public function test_group_from_another_batch_is_rejected(): void
+    {
+        $this->expectExceptionMessage("group 'G1' was not found or is inactive");
+        $this->resolve(2);
+    }
+}

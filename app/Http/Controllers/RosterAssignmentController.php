@@ -253,7 +253,7 @@ class RosterAssignmentController extends Controller
             if (empty($input['CustomStartTime']) || empty($input['CustomEndTime'])) throw \Illuminate\Validation\ValidationException::withMessages(['CustomStartTime' => 'Enter the exact class start and end time.']);
             $subject = DB::table('tblSubject')->where('SubjectID', $input['SubjectID'])->first(['DepartmentID', 'SubjectType']);
             if ((int) $subject->DepartmentID !== (int) $input['DepartmentID']) throw \Illuminate\Validation\ValidationException::withMessages(['SubjectID' => 'The subject must belong to the selected department.']);
-            if (($subject->SubjectType ?? 'Theory') === 'Lab' && ($input['LabGroupMode'] ?? 'WholeBatch') === 'Group') {
+            if (($input['LabGroupMode'] ?? 'WholeBatch') === 'Group') {
                 $groupMatches = !empty($input['SubjectGroupID']) && DB::table('tblSubjectGroup')->where('SubjectGroupID', $input['SubjectGroupID'])->where('Status', 1)->where('DepartmentID', $input['DepartmentID'])->where('BatchID', $input['BatchID'])->exists();
                 if (!$groupMatches) {
                     throw \Illuminate\Validation\ValidationException::withMessages(['SubjectGroupID' => 'Select an active group for this department and batch.']);
