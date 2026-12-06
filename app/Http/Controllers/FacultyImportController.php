@@ -70,9 +70,9 @@ class FacultyImportController extends Controller
     {
         if (!$rows) throw new \RuntimeException('The uploaded file has no rows.');
         $headers = array_map(fn ($value) => strtolower(trim(str_replace('*', '', (string) $value))), $rows[0] ?? []);
-        $required = ['faculty name', 'email', 'department', 'designation'];
+        $required = ['faculty name', 'faculty code', 'email', 'department', 'designation'];
         if (array_diff($required, $headers)) {
-            throw new \RuntimeException('Use the downloaded template. Required columns are Faculty Name, Email, Department and Designation.');
+            throw new \RuntimeException('Use the downloaded template. Required columns are Faculty Name, Faculty Code (Teacher ID), Email, Department and Designation.');
         }
 
         $departments = DB::table('tblDepartment')->where('Status', 1)->get()->keyBy(fn ($row) => Str::lower(trim($row->DepartmentName)));
@@ -105,6 +105,7 @@ class FacultyImportController extends Controller
             if ($name === '' || $departmentName === '' || $designationName === '' || $email === '') {
                 throw new \RuntimeException("Row {$line}: Faculty Name, Email, Department and Designation are required.");
             }
+            if ($employeeCode === '') throw new \RuntimeException("Row {$line}: Faculty Code (Teacher ID) is required.");
             if (!filter_var($email, FILTER_VALIDATE_EMAIL)) throw new \RuntimeException("Row {$line}: Email '{$email}' is invalid.");
             if (mb_strlen($name) > 150 || mb_strlen($email) > 255 || mb_strlen($employeeCode) > 50 || mb_strlen($shortName) > 30 || mb_strlen($zktUserId) > 50) {
                 throw new \RuntimeException("Row {$line}: one or more values exceed the supported length.");
@@ -191,7 +192,7 @@ class FacultyImportController extends Controller
 
     private function importWorksheetXml(int $departmentLastRow, int $designationLastRow): string
     {
-        $headers = ['Faculty Name *', 'Faculty Code', 'Short Name', 'Email *', 'ZKT User ID', 'Department *', 'Department ID', 'Designation *', 'Designation ID', 'Schedule Mode', 'Status'];
+        $headers = ['Faculty Name *', 'Faculty Code *', 'Short Name', 'Email *', 'ZKT User ID', 'Department *', 'Department ID', 'Designation *', 'Designation ID', 'Schedule Mode', 'Status'];
         $rows = [$this->xlsxRow(1, $headers, 1)];
         for ($row = 2; $row <= 501; $row++) {
             $formulaDepartment = 'IFERROR(INDEX(Departments!$A$2:$A$'.$departmentLastRow.',MATCH(F'.$row.',Departments!$B$2:$B$'.$departmentLastRow.',0)),"")';

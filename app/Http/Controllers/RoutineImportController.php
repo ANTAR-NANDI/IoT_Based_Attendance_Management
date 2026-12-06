@@ -210,6 +210,30 @@ class RoutineImportController extends Controller
 
         $settings = DB::table('tblRosterSetting')->where('id', 1)->firstOrFail();
         DB::transaction(function () use ($routines, $input, $settings) {
+            // Lock teachers in a stable order so concurrent imports for
+            // different batches cannot both insert the same teacher's class.
+            $teacherIds = collect($routines)->map(fn ($routine) => $routine['teacher']->RosterPersonID)->unique()->sort()->values()->all();
+            DB::table('tblRosterPerson')->whereIn('RosterPersonID', $teacherIds)->orderBy('RosterPersonID')->lockForUpdate()->get();
+            $seen = [];
+            foreach ($routines as $routine) {
+                foreach ($this->occurrences($input['StartDate'], $input['EndDate'], $routine['weekday']) as $date) {
+                    $key = [
+                        'RosterDate' => $date,
+                        'RosterPersonID' => $routine['teacher']->RosterPersonID,
+                        'SubjectID' => $routine['subject']->SubjectID,
+                    ];
+                    $fingerprint = json_encode([$key, $routine['start'], $routine['end']]);
+                    $exists = DB::table('tblRosterAssignment')->where($key)
+                        ->whereTime('StartTime', $routine['start'].':00')->whereTime('EndTime', $routine['end'].':00')
+                        ->where('AssignmentType', 'Class Duty')->where('Status', '<>', 'Cancelled')->exists();
+                    if (isset($seen[$fingerprint]) || $exists) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([
+                            'routine_file' => "Row {$routine['line']}: this class already exists or is repeated in the file on {$date}. No routines were imported.",
+                        ]);
+                    }
+                    $seen[$fingerprint] = true;
+                }
+            }
             DB::table('tblBatchAcademicSetup')->updateOrInsert(
                 ['DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'], 'SessionID' => $input['SessionID'], 'SemesterID' => $input['SemesterID']],
                 ['updated_at' => now(), 'created_at' => now()]
@@ -322,7 +346,7 @@ class RoutineImportController extends Controller
                 filled($data['level'] ?? null) ? 'Level '.trim((string) $data['level']) : null,
                 filled($data['term'] ?? null) ? 'Term '.trim((string) $data['term']) : null,
             ]);
-            $result[] = ['weekday' => $weekday, 'start' => $start, 'end' => $end, 'subject' => $subject, 'section' => $section, 'group' => $group, 'teacher' => $teacher, 'room' => $room, 'remarks' => $remarks ? implode(' | ', $remarks) : null];
+            $result[] = ['line' => $line, 'weekday' => $weekday, 'start' => $start, 'end' => $end, 'subject' => $subject, 'section' => $section, 'group' => $group, 'teacher' => $teacher, 'room' => $room, 'remarks' => $remarks ? implode(' | ', $remarks) : null];
         }
         return $result;
     }
