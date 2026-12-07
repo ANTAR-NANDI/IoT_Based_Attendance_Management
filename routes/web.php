@@ -114,6 +114,9 @@ Route::middleware('auth')->group(function () {
     Route::post('dashboard/roster/people/import', [\App\Http\Controllers\FacultyImportController::class, 'store'])->name('roster.people.import.store');
     Route::resource('dashboard/roster/people', RosterPersonController::class)->except('show')->names('roster.people');
     Route::get('dashboard/roster/people/{id}/statistics', [FacultyStatisticsController::class, 'show'])->name('roster.people.statistics');
+    Route::get('dashboard/roster/locations/import', [\App\Http\Controllers\RoomImportController::class, 'create'])->name('roster.locations.import.create');
+    Route::get('dashboard/roster/locations/import/template', [\App\Http\Controllers\RoomImportController::class, 'template'])->name('roster.locations.import.template');
+    Route::post('dashboard/roster/locations/import', [\App\Http\Controllers\RoomImportController::class, 'store'])->name('roster.locations.import.store');
     Route::resource('dashboard/roster/locations', RosterLocationController::class)->except('show', 'destroy')->names('roster.locations');
     Route::resource('dashboard/roster/shifts', RosterShiftController::class)->except('show', 'destroy')->names('roster.shifts');
     Route::get('dashboard/roster/settings', [RosterSettingController::class, 'edit'])->name('roster.settings.edit');

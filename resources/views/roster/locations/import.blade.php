@@ -1,0 +1,8 @@
+@extends('layouts.master')
+@section('content')
+<div class="mx-auto max-w-4xl space-y-6">
+    <div class="flex items-start justify-between"><div><h1 class="text-2xl font-bold">Import Rooms</h1><p class="mt-1 text-sm text-slate-500">Add rooms and their ZKT devices from Excel or CSV.</p></div><a href="{{ route('roster.locations.index') }}" class="rounded bg-slate-700 px-4 py-2 text-white">Back</a></div>
+    <div class="rounded-xl border bg-white p-6"><a href="{{ route('roster.locations.import.template') }}" class="inline-flex rounded bg-indigo-600 px-4 py-2 text-white">Download Excel template</a><p class="mt-3 text-sm text-slate-600">The Existing Rooms tab lists current rooms and device details. Enter new rooms on the Room Import tab. Room Name is required. To add a device, enter both Device Name and IP Address; serial number is optional. Blank statuses default to Active.</p><p class="mt-2 text-sm text-slate-600">Rows with an IP address already used by a device or repeated in the file are skipped. Other invalid rows, duplicate room names, or duplicate serial numbers stop the entire upload. Rooms without a device can be added with device fields blank.</p></div>
+    <form method="POST" action="{{ route('roster.locations.import.store') }}" enctype="multipart/form-data" class="rounded-xl border bg-white p-6">@csrf<label for="room-file" class="font-semibold">Excel or CSV file *</label><input id="room-file" type="file" name="room_file" accept=".xlsx,.csv" required class="mt-2 block w-full rounded border p-2"><p class="mt-1 text-xs text-slate-500">Maximum file size: 5 MB; up to 5,000 data rows.</p><button class="mt-5 rounded bg-emerald-700 px-5 py-2 text-white">Validate and import</button></form>
+</div>
+@endsection
