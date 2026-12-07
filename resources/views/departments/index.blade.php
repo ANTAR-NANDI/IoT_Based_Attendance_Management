@@ -17,6 +17,8 @@
             </p>
         </div>
 
+        <div class="flex gap-3">
+        <a href="{{ route('departments.import.create') }}" class="inline-flex items-center rounded-lg bg-emerald-700 px-5 py-2 text-white shadow hover:bg-emerald-800">Import Excel</a>
         <a href="{{ route('departments.create') }}"
            class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg shadow">
 
@@ -25,6 +27,7 @@
             <span>Add Department</span>
 
         </a>
+        </div>
 
     </div>
 
@@ -74,6 +77,7 @@
                     <th class="px-4 py-3 text-left text-xs font-bold uppercase">
                         Name
                     </th>
+                    <th class="px-4 py-3 text-left text-xs font-bold uppercase">Code</th>
 
                    
                     <th class="px-4 py-3 text-center text-xs font-bold uppercase">
@@ -98,6 +102,7 @@
                         <td class="px-4 py-3">
                             {{ $department->DepartmentName }}
                         </td>
+                        <td class="px-4 py-3">{{ $department->DepartmentCode }}</td>
 
 
                         <td class="px-4 py-3">

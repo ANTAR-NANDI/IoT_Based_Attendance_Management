@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -42,14 +43,12 @@ class FacultyImportController extends Controller
         try {
             $rows = $this->readRows($request->file('faculty_file')->getPathname(), $request->file('faculty_file')->getClientOriginalExtension());
             $faculties = $this->resolveRows($rows);
-        } catch (\RuntimeException $exception) {
-            return back()->withErrors(['faculty_file' => $exception->getMessage()]);
-        }
-
         DB::transaction(function () use ($faculties) {
             foreach ($faculties as $faculty) {
+                $line = $faculty['_row_number'];
                 $email = $faculty['AccountEmail'];
-                unset($faculty['AccountEmail']);
+                unset($faculty['AccountEmail'], $faculty['_row_number']);
+                try {
                 $personId = DB::table('tblRosterPerson')->insertGetId($faculty + ['created_at' => now(), 'updated_at' => now()]);
                 DB::table('users')->insert([
                     'name' => $faculty['PersonName'],
@@ -60,8 +59,15 @@ class FacultyImportController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
+                } catch (QueryException $exception) {
+                    report($exception);
+                    throw new \RuntimeException("Row {$line}: the database could not save this teacher or account. Check the ID and email; contact the administrator if the problem continues.", 0, $exception);
+                }
             }
         });
+        } catch (\RuntimeException $exception) {
+            return back()->withErrors(['faculty_file' => $exception->getMessage()]);
+        }
 
         return redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'roster.people.import.create')->with('success', count($faculties).' faculty member(s) imported successfully.');
     }
@@ -71,8 +77,9 @@ class FacultyImportController extends Controller
         if (!$rows) throw new \RuntimeException('The uploaded file has no rows.');
         $headers = array_map(fn ($value) => strtolower(trim(str_replace('*', '', (string) $value))), $rows[0] ?? []);
         $required = ['faculty name', 'faculty code', 'email', 'department', 'designation'];
-        if (array_diff($required, $headers)) {
-            throw new \RuntimeException('Use the downloaded template. Required columns are Faculty Name, Faculty Code (Teacher ID), Email, Department and Designation.');
+        $missingHeaders = array_diff($required, $headers);
+        if ($missingHeaders) {
+            throw new \RuntimeException('Missing required column(s): '.implode(', ', array_map('ucwords', $missingHeaders)).'. Use the downloaded template.');
         }
 
         $departments = DB::table('tblDepartment')->where('Status', 1)->get()->keyBy(fn ($row) => Str::lower(trim($row->DepartmentName)));
@@ -102,13 +109,14 @@ class FacultyImportController extends Controller
             $workMode = trim((string) ($data['schedule mode'] ?? '')) ?: 'Normal';
             $status = strtolower(trim((string) ($data['status'] ?? ''))) ?: 'active';
 
-            if ($name === '' || $departmentName === '' || $designationName === '' || $email === '') {
-                throw new \RuntimeException("Row {$line}: Faculty Name, Email, Department and Designation are required.");
+            $requiredValues = ['Faculty Name' => $name, 'Faculty Code (Teacher ID)' => $employeeCode, 'Email' => $email, 'Department' => $departmentName, 'Designation' => $designationName];
+            $missingValues = array_keys(array_filter($requiredValues, fn ($value) => $value === ''));
+            if ($missingValues) {
+                throw new \RuntimeException("Row {$line}: ".implode(', ', $missingValues).' '.(count($missingValues) === 1 ? 'is' : 'are').' required.');
             }
-            if ($employeeCode === '') throw new \RuntimeException("Row {$line}: Faculty Code (Teacher ID) is required.");
             if (!filter_var($email, FILTER_VALIDATE_EMAIL)) throw new \RuntimeException("Row {$line}: Email '{$email}' is invalid.");
-            if (mb_strlen($name) > 150 || mb_strlen($email) > 255 || mb_strlen($employeeCode) > 50 || mb_strlen($shortName) > 30 || mb_strlen($zktUserId) > 50) {
-                throw new \RuntimeException("Row {$line}: one or more values exceed the supported length.");
+            foreach (['Faculty Name' => [$name, 150], 'Email' => [$email, 255], 'Faculty Code (Teacher ID)' => [$employeeCode, 50], 'Short Name' => [$shortName, 30], 'ZKT User ID' => [$zktUserId, 50]] as $label => [$value, $limit]) {
+                if (mb_strlen($value) > $limit) throw new \RuntimeException("Row {$line}: {$label} must not exceed {$limit} characters.");
             }
 
             $department = $departments->get(Str::lower($departmentName));
@@ -127,6 +135,7 @@ class FacultyImportController extends Controller
                 $key = Str::lower($zktUserId);
                 if (isset($zktSeen[$key])) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' already exists or is duplicated in this file.");
                 $numericKey = DailyPunches::biometricKey($zktUserId);
+                if ($numericKey === null || $numericKey === '0' || strlen($numericKey) > 18) throw new \RuntimeException("Row {$line}: ZKT User ID must be numeric and between 1 and 18 digits.");
                 if ($numericKey !== null && isset($numericZktSeen[$numericKey])) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' is already assigned to another person.");
                 $zktSeen[$key] = true;
                 if ($numericKey !== null) $numericZktSeen[$numericKey] = true;
@@ -135,6 +144,7 @@ class FacultyImportController extends Controller
             $emailSeen[$email] = true;
 
             $result[] = [
+                '_row_number' => $line,
                 'EmployeeCode' => $employeeCode ?: null,
                 'PersonName' => $name,
                 'ShortName' => $shortName ?: null,

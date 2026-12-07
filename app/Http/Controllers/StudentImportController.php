@@ -33,7 +33,14 @@ class StudentImportController extends StudentController
             $rows = $this->readFile($file->getPathname(), strtolower($file->getClientOriginalExtension()));
             $students = $this->resolveRows($rows);
             DB::transaction(function () use ($students) {
-                foreach ($students as $data) $this->createStudent($data);
+                foreach ($students as $data) {
+                    try {
+                        $this->createStudent($data);
+                    } catch (QueryException $exception) {
+                        report($exception);
+                        throw new \RuntimeException('Row '.$data['_row_number'].': the database could not save this student. Check the student and ZKT IDs; contact the administrator if the problem continues.', 0, $exception);
+                    }
+                }
             });
         } catch (QueryException $exception) {
             report($exception);
@@ -99,6 +106,7 @@ class StudentImportController extends StudentController
             if (isset($seenStudents[$studentKey])) throw new \RuntimeException("Row {$line}: student ID already exists or is repeated in the file.");
             if (isset($keys[$data['zkt_user_id']])) throw new \RuntimeException("Row {$line}: ZKT user ID is already assigned or repeated in the file.");
             $data['_department_name'] = $lookup['departments'][(int) $data['department_id']];
+            $data['_row_number'] = $line;
             $seenStudents[$studentKey] = true; $keys[$data['zkt_user_id']] = true; $result[] = $data;
         }
         if (!$result) throw new \RuntimeException('No student data rows were found.');

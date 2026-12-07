@@ -83,20 +83,20 @@ class RosterPersonController extends Controller
                 }
                 $biometricId = DailyPunches::biometricKey($person->ZKUserID);
                 if (!$temporaryPunchDeletion) {
-                    if (DB::table('users')->where('RosterPersonID', $id)->exists()) return 'This employee has a linked login account. Open Edit and remove the linked login account before deleting the employee.';
-                    if (DB::table('tblRosterAssignment')->where(fn ($query) => $query->where('RosterPersonID', $id)->orWhere('ProxyPersonID', $id))->exists()) return 'This employee is referenced by roster duties. Keep the record inactive to preserve those duties.';
-                    if (DB::table('tblTeacherAttendanceCorrection')->where('RosterPersonID', $id)->exists() || DB::table('tblCampusAttendanceApproval')->where('RosterPersonID', $id)->exists()) return 'This employee has attendance corrections or approvals. Keep the record inactive to preserve attendance history.';
-                    if ($biometricId !== null && DB::table('tblAttendanceLog')->where('EmployeeID', $biometricId)->exists()) return 'This employee has biometric attendance records. Keep the record inactive to preserve attendance history.';
-                    if ($person->SourceTeacherID && DB::table('tblTeacher')->where('TeacherID', $person->SourceTeacherID)->exists()) return 'This employee is linked to a legacy teacher record. Keep the record inactive until that link is reviewed.';
+                    if (DB::table('users')->where('RosterPersonID', $id)->exists()) return 'This faculty member has a linked login account. Open Edit and remove the linked login account before deleting the faculty member.';
+                    if (DB::table('tblRosterAssignment')->where(fn ($query) => $query->where('RosterPersonID', $id)->orWhere('ProxyPersonID', $id))->exists()) return 'This faculty member is referenced by roster duties. Keep the record inactive to preserve those duties.';
+                    if (DB::table('tblTeacherAttendanceCorrection')->where('RosterPersonID', $id)->exists() || DB::table('tblCampusAttendanceApproval')->where('RosterPersonID', $id)->exists()) return 'This faculty member has attendance corrections or approvals. Keep the record inactive to preserve attendance history.';
+                    if ($biometricId !== null && DB::table('tblAttendanceLog')->where('EmployeeID', $biometricId)->exists()) return 'This faculty member has biometric attendance records. Keep the record inactive to preserve attendance history.';
+                    if ($person->SourceTeacherID && DB::table('tblTeacher')->where('TeacherID', $person->SourceTeacherID)->exists()) return 'This faculty member is linked to a legacy teacher record. Keep the record inactive until that link is reviewed.';
                 } else {
-                    if (!$request->boolean('confirm_punch_deletion')) return 'Confirm permanent deletion of the employee, linked login, attendance and own roster records.';
+                    if (!$request->boolean('confirm_punch_deletion')) return 'Confirm permanent deletion of the faculty member, linked login, attendance and own roster records.';
                     $account = User::where('RosterPersonID', $id)->lockForUpdate()->first();
                     if ($account && ($account->isSuperAdmin() || (int) $account->id === (int) $request->user()->id)) return 'Your own account or a super-admin account cannot be deleted here.';
                     if (\Illuminate\Support\Facades\Schema::hasColumn('tblRosterAssignment', 'MakeupOfRosterAssignmentID')) {
                         $owned = DB::table('tblRosterAssignment')->where('RosterPersonID', $id)->select('RosterAssignmentID');
                         if (DB::table('tblRosterAssignment')->whereIn('MakeupOfRosterAssignmentID', $owned)->where('RosterPersonID', '!=', $id)->exists()) return 'Another employee has a makeup class linked to this roster. No records were deleted.';
                     }
-                    if (DB::table('tblRosterAssignment')->where('RosterPersonID', $id)->whereNotNull('ProxyPersonID')->where('ProxyPersonID', '!=', $id)->exists()) return 'This employee has roster records shared with a proxy. No records were deleted.';
+                    if (DB::table('tblRosterAssignment')->where('RosterPersonID', $id)->whereNotNull('ProxyPersonID')->where('ProxyPersonID', '!=', $id)->exists()) return 'This faculty member has roster records shared with a proxy. No records were deleted.';
                     $deletion = app(TemporaryEmployeePunchDeletion::class);
                     $counts = $deletion->deleteFor($person, true);
                     $counts['attendance_corrections_deleted'] = DB::table('tblTeacherAttendanceCorrection')->where('RosterPersonID', $id)->delete();
@@ -126,12 +126,12 @@ class RosterPersonController extends Controller
             $reason = $temporaryPunchDeletion ? app(ZktTransactionLock::class)->run($delete) : $delete();
         } catch (QueryException $exception) {
             report($exception);
-            return back()->with('error', 'This employee could not be deleted. Check for related records and keep them inactive if necessary.');
+            return back()->with('error', 'This faculty member could not be deleted. Check for related records and keep them inactive if necessary.');
         } catch (\RuntimeException $exception) {
             return back()->with('error', $exception->getMessage());
         }
 
-        return $reason ? back()->with('error', $reason) : redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'profile.edit')->with('success', 'Employee permanently deleted.');
+        return $reason ? back()->with('error', $reason) : redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'profile.edit')->with('success', 'Faculty member permanently deleted.');
     }
 
     private function validated(Request $request, $person = null): array

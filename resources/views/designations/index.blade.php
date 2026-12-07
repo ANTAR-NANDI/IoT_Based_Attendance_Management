@@ -17,6 +17,8 @@
             </p>
         </div>
 
+        <div class="flex gap-3">
+        <a href="{{ route('designations.import.create') }}" class="inline-flex items-center rounded-lg bg-emerald-700 px-5 py-2 text-white shadow hover:bg-emerald-800">Import Excel</a>
         <a href="{{ route('designations.create') }}"
            class="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg shadow">
 
@@ -25,6 +27,7 @@
             <span>Add Designation</span>
 
         </a>
+        </div>
 
     </div>
 

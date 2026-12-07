@@ -115,6 +115,9 @@
 
             @if ($errors->any())
                 <div class="mb-4 rounded-lg border border-red-300 bg-red-100 p-4">
+                    @if (request()->routeIs('departments.import.*', 'designations.import.*', 'roster.people.import.*', 'students.import.*', 'roster.assignments.import.*'))
+                        <p class="mb-2 font-semibold text-red-700">The Excel file was not imported. No records from this upload were saved. Please correct the following problem and try again.</p>
+                    @endif
                     <ul class="list-disc pl-5 text-red-700">
                         @foreach ($errors->all() as $error)
                             <li>{{ $error }}</li>

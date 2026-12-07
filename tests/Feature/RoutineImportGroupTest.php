@@ -18,14 +18,14 @@ class RoutineImportGroupTest extends TestCase
         DB::purge('sqlite');
         Schema::create('tblSubjectSection', function (Blueprint $t) { $t->id('SubjectSectionID'); $t->string('SubjectSectionName'); });
         Schema::create('tblSubject', function (Blueprint $t) { $t->id('SubjectID'); $t->string('Code'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('SubjectSectionID'); $t->string('SubjectType'); });
-        Schema::create('tblRosterPerson', function (Blueprint $t) { $t->id('RosterPersonID'); $t->string('EmployeeCode'); $t->boolean('Status'); });
+        Schema::create('tblRosterPerson', function (Blueprint $t) { $t->id('RosterPersonID'); $t->string('EmployeeCode'); $t->string('ZKUserID')->nullable(); $t->boolean('Status'); });
         Schema::create('tblDevice', function (Blueprint $t) { $t->id('DeviceID'); $t->boolean('Status'); });
         Schema::create('tblRosterLocation', function (Blueprint $t) { $t->id('RosterLocationID'); $t->unsignedBigInteger('DeviceID'); $t->boolean('Status'); });
         Schema::create('tblAcademicSection', function (Blueprint $t) { $t->id('AcademicSectionID'); $t->string('AcademicSectionName'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('BatchID'); $t->boolean('Status'); });
         Schema::create('tblSubjectGroup', function (Blueprint $t) { $t->id('SubjectGroupID'); $t->string('SubjectGroupName'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('BatchID'); $t->boolean('Status'); });
         DB::table('tblSubjectSection')->insert(['SubjectSectionID' => 1, 'SubjectSectionName' => 'A']);
         DB::table('tblSubject')->insert(['SubjectID' => 1, 'Code' => 'CSE101', 'DepartmentID' => 1, 'SubjectSectionID' => 1, 'SubjectType' => 'Theory']);
-        DB::table('tblRosterPerson')->insert(['RosterPersonID' => 1, 'EmployeeCode' => 'T-01', 'Status' => 1]);
+        DB::table('tblRosterPerson')->insert(['RosterPersonID' => 1, 'EmployeeCode' => 'T-01', 'ZKUserID' => '123', 'Status' => 1]);
         DB::table('tblDevice')->insert(['DeviceID' => 1, 'Status' => 1]);
         DB::table('tblRosterLocation')->insert(['RosterLocationID' => 1, 'DeviceID' => 1, 'Status' => 1]);
         DB::table('tblAcademicSection')->insert(['AcademicSectionID' => 1, 'AcademicSectionName' => 'A', 'DepartmentID' => 1, 'BatchID' => 1, 'Status' => 1]);
@@ -54,6 +54,21 @@ class RoutineImportGroupTest extends TestCase
     {
         $this->expectExceptionMessage("section 'A' was not found or is inactive");
         $this->resolve(2, 'A');
+    }
+
+    public function test_routine_rejects_missing_or_ambiguous_teacher_biometric_id(): void
+    {
+        DB::table('tblRosterPerson')->where('RosterPersonID', 1)->update(['ZKUserID' => null]);
+        try {
+            $this->resolve(1);
+            $this->fail('A teacher without a ZKT ID must not be imported.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('valid numeric ZKT user ID', $exception->getMessage());
+        }
+        DB::table('tblRosterPerson')->where('RosterPersonID', 1)->update(['ZKUserID' => '123']);
+        DB::table('tblRosterPerson')->insert(['RosterPersonID' => 2, 'EmployeeCode' => 'T-02', 'ZKUserID' => '00123', 'Status' => 0]);
+        $this->expectExceptionMessage('ZKT user ID is assigned to multiple people');
+        $this->resolve(1);
     }
 
     public function test_group_from_another_batch_is_rejected(): void

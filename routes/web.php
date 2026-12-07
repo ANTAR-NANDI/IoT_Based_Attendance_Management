@@ -89,7 +89,13 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard/attendance-settings', [AttendanceSettingController::class, 'edit'])->name('attendance-settings.edit');
     Route::put('/dashboard/attendance-settings', [AttendanceSettingController::class, 'update'])->name('attendance-settings.update');
     Route::resource('dashboard/devices', DeviceController::class)->except('show');
+    Route::get('dashboard/departments/import', [\App\Http\Controllers\DepartmentImportController::class, 'create'])->name('departments.import.create');
+    Route::get('dashboard/departments/import/template', [\App\Http\Controllers\DepartmentImportController::class, 'template'])->name('departments.import.template');
+    Route::post('dashboard/departments/import', [\App\Http\Controllers\DepartmentImportController::class, 'store'])->name('departments.import.store');
     Route::resource('dashboard/departments', DepartmentController::class);
+    Route::get('dashboard/designations/import', [\App\Http\Controllers\DesignationImportController::class, 'create'])->name('designations.import.create');
+    Route::get('dashboard/designations/import/template', [\App\Http\Controllers\DesignationImportController::class, 'template'])->name('designations.import.template');
+    Route::post('dashboard/designations/import', [\App\Http\Controllers\DesignationImportController::class, 'store'])->name('designations.import.store');
     Route::resource('dashboard/designations', DesignationController::class);
     Route::resource('dashboard/batches', BatchController::class)->except('show')->names('batches');
     Route::resource('dashboard/sessions', AcademicSessionController::class)->except('show')->names('sessions');

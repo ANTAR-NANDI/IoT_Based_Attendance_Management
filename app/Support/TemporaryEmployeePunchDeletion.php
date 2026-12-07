@@ -26,10 +26,15 @@ class TemporaryEmployeePunchDeletion
                 throw new \RuntimeException('This ZKT ID is shared by another person. Resolve the duplicate before deleting any attendance.');
             }
         }
-        if (!Schema::hasTable('iclock_transaction') || !Schema::hasColumn('iclock_transaction', 'emp_code')) throw new \RuntimeException('The ZKT transaction table is unavailable. No records were deleted.');
-        $driver = DB::connection()->getDriverName();
-        $normalization = $driver === 'sqlite' ? "COALESCE(NULLIF(LTRIM(TRIM(emp_code), '0'), ''), '0') = ?" : "COALESCE(NULLIF(TRIM(LEADING '0' FROM TRIM(emp_code)), ''), '0') = ?";
-        $sourceIds = DB::table('iclock_transaction')->whereRaw($normalization, [$key])->lockForUpdate()->pluck('id')->all();
+        $sourceIds = [];
+        if (Schema::hasTable('iclock_transaction')) {
+            if (!Schema::hasColumn('iclock_transaction', 'emp_code') || !Schema::hasColumn('iclock_transaction', 'id')) {
+                throw new \RuntimeException('The ZKT transaction table is missing the id or emp_code column. No records were deleted.');
+            }
+            $driver = DB::connection()->getDriverName();
+            $normalization = $driver === 'sqlite' ? "COALESCE(NULLIF(LTRIM(TRIM(emp_code), '0'), ''), '0') = ?" : "COALESCE(NULLIF(TRIM(LEADING '0' FROM TRIM(emp_code)), ''), '0') = ?";
+            $sourceIds = DB::table('iclock_transaction')->whereRaw($normalization, [$key])->lockForUpdate()->pluck('id')->all();
+        }
         $attendanceCount = DB::table('tblAttendanceLog')->where('EmployeeID', $key)->count();
         if (($sourceIds || $attendanceCount) && !$confirmed) throw new \RuntimeException('Confirm permanent deletion of the employee and both sets of biometric punches before continuing.');
         if ($sourceIds) $this->requireUnreferenced($sourceIds);

@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\DailyPunches;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -134,7 +136,7 @@ class RoutineImportController extends Controller
             ));
             $zip->addFromString('xl/worksheets/sheet2.xml', $this->lookupWorksheetXml(
                 ['Teacher Name', 'Short Name', 'Teacher Code'],
-                array_map(fn ($teacher) => [$teacher->PersonName, $teacher->ShortName, $teacher->EmployeeCode], $teachers),
+                array_map(fn ($teacher) => [$teacher->PersonName.' ['.$teacher->EmployeeCode.']', $teacher->ShortName, $teacher->EmployeeCode], $teachers),
                 [35, 18, 18]
             ));
             $zip->addFromString('xl/worksheets/sheet3.xml', $this->lookupWorksheetXml(
@@ -209,6 +211,7 @@ class RoutineImportController extends Controller
         }
 
         $settings = DB::table('tblRosterSetting')->where('id', 1)->firstOrFail();
+        try {
         DB::transaction(function () use ($routines, $input, $settings) {
             // Lock teachers in a stable order so concurrent imports for
             // different batches cannot both insert the same teacher's class.
@@ -265,6 +268,10 @@ class RoutineImportController extends Controller
                 DB::table('tblRosterAssignment')->insert($batch);
             }
         });
+        } catch (QueryException $exception) {
+            report($exception);
+            return back()->withInput()->withErrors(['routine_file' => 'The database could not save the routine. Check the selected department, batch, teacher, subject and room, or contact the administrator.']);
+        }
 
         return redirect()->route($request->user()->hasPermission('routine.view') ? 'roster.assignments.index' : 'roster.assignments.import.create', $request->user()->hasPermission('routine.view') ? ['month' => Carbon::parse($input['StartDate'])->format('Y-m')] : [])
             ->with('success', count($routines).' routine row(s) imported for '.$batch->BatchName.'.');
@@ -283,6 +290,13 @@ class RoutineImportController extends Controller
         $headers = array_map(fn ($value) => $this->normalizeHeader($value), $rows[$headerRow]);
         $rows = array_slice($rows, $headerRow + 1);
 
+        // A biometric identity must identify exactly one person, including
+        // inactive records and IDs that differ only by leading zeroes.
+        $biometricOwners = [];
+        foreach (DB::table('tblRosterPerson')->whereNotNull('ZKUserID')->get(['RosterPersonID', 'ZKUserID']) as $person) {
+            $key = DailyPunches::biometricKey($person->ZKUserID);
+            if ($key !== null) $biometricOwners[$key][] = (int) $person->RosterPersonID;
+        }
         $result = [];
         foreach ($rows as $index => $row) {
             if (!array_filter($row, fn ($value) => $value !== null && $value !== '')) continue;
@@ -340,7 +354,15 @@ class RoutineImportController extends Controller
             if ($teachers->isEmpty()) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' was not found or is inactive.");
             if ($teachers->count() > 1) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' matches multiple active employees.");
             $teacher = $teachers->first();
+            $biometricId = DailyPunches::biometricKey($teacher->ZKUserID);
+            if ($biometricId === null || $biometricId === '0' || strlen($biometricId) > 18) {
+                throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' must have a valid numeric ZKT user ID before importing a routine.");
+            }
+            if (count($biometricOwners[$biometricId] ?? []) !== 1) {
+                throw new \RuntimeException("Row {$line}: the teacher's ZKT user ID is assigned to multiple people. Resolve the duplicate before importing a routine.");
+            }
             if (!$room) throw new \RuntimeException("Row {$line}: room '{$roomNumber}' was not found or is inactive.");
+            if (!$room->DeviceID) throw new \RuntimeException("Row {$line}: room '{$roomNumber}' has no active attendance device.");
             $remarks = array_filter([
                 trim((string) ($data['remarks'] ?? '')),
                 filled($data['level'] ?? null) ? 'Level '.trim((string) $data['level']) : null,
@@ -370,6 +392,7 @@ class RoutineImportController extends Controller
 
     private function time(mixed $value): ?string
     {
+        if ($value === null || trim((string) $value) === '') return null;
         if (is_numeric($value) && (float) $value >= 0 && (float) $value < 1) return Carbon::createFromTimestamp((int) round((float) $value * 86400), 'UTC')->format('H:i');
         try { return Carbon::parse(trim((string) $value))->format('H:i'); } catch (\Throwable) { return null; }
     }
