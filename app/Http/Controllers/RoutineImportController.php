@@ -8,7 +8,6 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 
 class RoutineImportController extends Controller
 {
@@ -22,18 +21,18 @@ class RoutineImportController extends Controller
         ]);
     }
 
-    public function template(Request $request)
+    public function template()
     {
-        $scope = $request->validate([
-            'DepartmentID' => ['required', 'integer', 'exists:tblDepartment,DepartmentID'],
-            'BatchID' => ['required', 'integer', Rule::exists('tblBatch', 'BatchID')->where('DepartmentID', $request->input('DepartmentID'))->where('Status', 1)],
-        ]);
-        $groups = DB::table('tblSubjectGroup')->where('Status', 1)
-            ->where('DepartmentID', $scope['DepartmentID'])->where('BatchID', $scope['BatchID'])
-            ->orderBy('SubjectGroupName')->get(['SubjectGroupID', 'SubjectGroupName']);
-        $sections = DB::table('tblAcademicSection')->where('Status', 1)
-            ->where('DepartmentID', $scope['DepartmentID'])->where('BatchID', $scope['BatchID'])
-            ->orderBy('AcademicSectionName')->get(['AcademicSectionID', 'AcademicSectionName']);
+        $groups = DB::table('tblSubjectGroup as g')
+            ->leftJoin('tblDepartment as d', 'g.DepartmentID', '=', 'd.DepartmentID')
+            ->leftJoin('tblBatch as b', 'g.BatchID', '=', 'b.BatchID')
+            ->where('g.Status', 1)->orderBy('g.SubjectGroupName')
+            ->get(['g.SubjectGroupID', 'g.SubjectGroupName', 'd.DepartmentName', 'b.BatchName']);
+        $sections = DB::table('tblAcademicSection as s')
+            ->leftJoin('tblDepartment as d', 's.DepartmentID', '=', 'd.DepartmentID')
+            ->leftJoin('tblBatch as b', 's.BatchID', '=', 'b.BatchID')
+            ->where('s.Status', 1)->orderBy('s.AcademicSectionName')
+            ->get(['s.AcademicSectionID', 's.AcademicSectionName', 'd.DepartmentName', 'b.BatchName']);
         $template = public_path('templates/routine-import-template.xlsx');
         $teachers = DB::table('tblRosterPerson')
             ->where('Status', 1)
@@ -151,14 +150,14 @@ class RoutineImportController extends Controller
             $zip->addFromString('[Content_Types].xml', $types);
             $zip->addFromString('xl/worksheets/sheet1.xml', $sheet);
             $zip->addFromString('xl/worksheets/sheet6.xml', $this->lookupWorksheetXml(
-                ['Group', 'Group ID'],
-                array_map(fn ($group) => [$group->SubjectGroupName, (string) $group->SubjectGroupID], $groups),
-                [28, 18]
+                ['Group', 'Group ID', 'Department', 'Batch'],
+                array_map(fn ($group) => [$group->SubjectGroupName, (string) $group->SubjectGroupID, $group->DepartmentName ?? '', $group->BatchName ?? ''], $groups),
+                [28, 18, 35, 22]
             ));
             $zip->addFromString('xl/worksheets/sheet7.xml', $this->lookupWorksheetXml(
-                ['Section', 'Section ID'],
-                array_map(fn ($section) => [$section->AcademicSectionName, (string) $section->AcademicSectionID], $sections),
-                [28, 18]
+                ['Section', 'Section ID', 'Department', 'Batch'],
+                array_map(fn ($section) => [$section->AcademicSectionName, (string) $section->AcademicSectionID, $section->DepartmentName ?? '', $section->BatchName ?? ''], $sections),
+                [28, 18, 35, 22]
             ));
             $zip->addFromString('xl/worksheets/sheet2.xml', $this->lookupWorksheetXml(
                 ['Teacher Name', 'Short Name', 'Teacher Code'],

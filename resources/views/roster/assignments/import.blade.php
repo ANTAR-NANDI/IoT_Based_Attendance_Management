@@ -3,7 +3,7 @@
 @section('content')
 <div class="mx-auto max-w-4xl space-y-6">
     <div class="flex justify-between"><div><h1 class="text-2xl font-bold">Import class routine</h1><p class="text-sm text-slate-500">Choose the routine period, then upload the completed Excel sheet.</p></div><a href="{{ route('roster.assignments.index') }}" class="rounded bg-slate-700 px-4 py-2 text-white">Back</a></div>
-    <div class="rounded-xl border bg-white p-6"><a id="download-template" href="{{ route('roster.assignments.import.template') }}" class="inline-flex rounded bg-indigo-600 px-4 py-2 text-white">Download Excel template</a><p class="mt-3 text-sm text-slate-600">Choose the subject in the Subject selection dropdown (column D); Subject Code, Subject Section, and Subject ID fill automatically. You can also enter code and teaching section manually. If you change a filled code or section, choose the matching subject again. Save the workbook after Excel recalculates. Use the dropdowns for day, times, teacher, room, level, term, and section. The Room ID, Teacher Short Name, and Teacher Code columns are filled automatically. Select Department and Batch before downloading to include their active Sections and Groups in the dropdowns and reference tabs. Each teacher must have a unique numeric ZKT user ID. Enter an optional Group for any subject. Select the same department and batch before uploading. Subjects may belong to any department; use the Subjects tab to check the subject department and teaching section.</p></div>
+    <div class="rounded-xl border bg-white p-6"><a id="download-template" href="{{ route('roster.assignments.import.template') }}" class="inline-flex rounded bg-indigo-600 px-4 py-2 text-white">Download Excel template</a><p class="mt-3 text-sm text-slate-600">Choose the subject in the Subject selection dropdown (column D); Subject Code, Subject Section, and Subject ID fill automatically. You can also enter code and teaching section manually. If you change a filled code or section, choose the matching subject again. Save the workbook after Excel recalculates. Use the dropdowns for day, times, teacher, room, level, term, and section. The Room ID, Teacher Short Name, and Teacher Code columns are filled automatically. The Sections and Groups tabs list active options from all departments and batches. Choose the correct options for the department and batch you will select when uploading. Each teacher must have a unique numeric ZKT user ID. Enter an optional Group for any subject. Select the department, batch, session, and semester when uploading. Subjects may belong to any department; use the Subjects tab to check the subject department and teaching section.</p></div>
     <form method="POST" action="{{ route('roster.assignments.import.store') }}" enctype="multipart/form-data" class="rounded-xl border bg-white p-6">
         @csrf
         <div class="grid gap-5 md:grid-cols-2">
@@ -34,17 +34,6 @@ function filterBatches() {
     if (batch.selectedOptions[0]?.hidden) batch.value = '';
     batch.options[0].text = departmentId ? 'Select batch' : 'Select department first';
 }
-document.getElementById('download-template').addEventListener('click', function (event) {
-    if (!department.value || !batch.value) {
-        event.preventDefault();
-        alert('Select a department and batch before downloading the Excel template.');
-        return;
-    }
-    const url = new URL(this.href, window.location.href);
-    url.searchParams.set('DepartmentID', department.value);
-    url.searchParams.set('BatchID', batch.value);
-    this.href = url.toString();
-});
 department.addEventListener('change', filterBatches);
 session.addEventListener('change', filterBatches);
 semester.addEventListener('change', filterBatches);
