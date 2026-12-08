@@ -44,10 +44,10 @@ class RoutineImportController extends Controller
             ->get(['PersonName', 'ShortName', 'EmployeeCode']);
         $subjects = DB::table('tblSubject as subject')
             ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
-            ->where('subject.DepartmentID', $scope['DepartmentID'])
+            ->leftJoin('tblDepartment as department', 'subject.DepartmentID', '=', 'department.DepartmentID')
             ->orderBy('subject.Code')
             ->orderBy('section.SubjectSectionName')
-            ->get(['subject.Code', 'section.SubjectSectionName']);
+            ->get(['subject.SubjectID', 'subject.Code', 'subject.SubjectName', 'section.SubjectSectionName', 'department.DepartmentName']);
         $rooms = DB::table('tblRosterLocation')
             ->where('Status', 1)
             ->orderBy('LocationName')
@@ -99,11 +99,35 @@ class RoutineImportController extends Controller
                 throw new \RuntimeException('The Excel template is missing workbook metadata.');
             }
             $workbook = str_replace('</x:sheets>', '<x:sheet name="Groups" sheetId="6" r:id="rIdRoutineGroups" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><x:sheet name="Sections" sheetId="7" r:id="rIdRoutineSections" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></x:sheets>', $workbook, $workbookChanges);
+            if (!str_contains($workbook, '<x:calcPr')) {
+                $workbook = str_replace('</x:workbook>', '<x:calcPr calcMode="auto" fullCalcOnLoad="1" forceFullCalc="1"/></x:workbook>', $workbook);
+            }
             $relationships = str_replace('</Relationships>', '<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet6.xml" Id="rIdRoutineGroups"/><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet7.xml" Id="rIdRoutineSections"/></Relationships>', $relationships, $relationshipChanges);
             $types = str_replace('</Types>', '<Override PartName="/xl/worksheets/sheet6.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet7.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>', $types, $typeChanges);
             $lastSectionRow = max(2, count($sections) + 1);
             $sheet = str_replace('Lists!$E$2:$E$10', 'Sections!$A$2:$A$'.$lastSectionRow, $sheet, $sectionValidationChanges);
             $lastGroupRow = max(2, count($groups) + 1);
+            $lastSubjectRow = max(2, count($subjects) + 1);
+            $changedCells = 0;
+            $sheet = preg_replace_callback('/<x:row r="(\d+)"[^>]*>.*?<\/x:row>/s', function ($match) use ($lastSubjectRow, &$changedCells) {
+                $number = (int) $match[1];
+                $row = $match[0];
+                if ($number === 1) {
+                    return str_replace('</x:row>', '<x:c r="P1" s="6" t="inlineStr"><x:is><x:t>Subject selection</x:t></x:is></x:c><x:c r="Q1" s="6" t="inlineStr"><x:is><x:t>Subject ID</x:t></x:is></x:c></x:row>', $row);
+                }
+                if ($number > 501) return $row;
+                foreach (['D' => 'A', 'E' => 'B'] as $target => $source) {
+                    $formula = 'IFERROR(INDEX(Subjects!$'.$source.'$2:$'.$source.'$'.$lastSubjectRow.',MATCH(P'.$number.',Subjects!$D$2:$D$'.$lastSubjectRow.',0)),"")';
+                    $cell = '<x:c r="'.$target.$number.'" s="10" t="str"><x:f>'.$formula.'</x:f><x:v /></x:c>';
+                    $row = preg_replace_callback('/<x:c r="'.$target.$number.'" s="10"\s*\/>/', fn () => $cell, $row, 1, $count);
+                    $changedCells += $count;
+                }
+                $idFormula = 'IFERROR(INDEX(Subjects!$E$2:$E$'.$lastSubjectRow.',MATCH(P'.$number.',Subjects!$D$2:$D$'.$lastSubjectRow.',0)),"")';
+                return str_replace('</x:row>', '<x:c r="P'.$number.'" s="10"/><x:c r="Q'.$number.'" s="11" t="str"><x:f>'.$idFormula.'</x:f><x:v /></x:c></x:row>', $row);
+            }, $sheet);
+            if ($sheet === null || $changedCells !== 1000) throw new \RuntimeException('The Excel template subject columns could not be prepared.');
+            $sheet = str_replace('</x:cols>', '<x:col min="16" max="16" width="58" customWidth="1"/><x:col min="17" max="17" width="16" customWidth="1"/></x:cols>', $sheet);
+            $sheet = str_replace('A1:O501', 'A1:Q501', $sheet);
             // The workbook's original reference ranges end at row 1000.
             // Expand them when the live lists grow beyond that limit.
             foreach (['Teachers' => count($teachers), 'Subjects' => count($subjects), 'Rooms' => count($rooms)] as $name => $count) {
@@ -114,12 +138,14 @@ class RoutineImportController extends Controller
                     $sheet = str_replace($name.'!$A$2:$C$1000', $name.'!$A$2:$C$'.$lastRow, $sheet);
                 }
             }
-            $validation = '<x:dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="N2:N501"><x:formula1>Groups!$A$2:$A$'.$lastGroupRow.'</x:formula1></x:dataValidation>';
+            $validation = '<x:dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="N2:N501"><x:formula1>Groups!$A$2:$A$'.$lastGroupRow.'</x:formula1></x:dataValidation>'
+                .'<x:dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="P2:P501"><x:formula1>Subjects!$D$2:$D$'.$lastSubjectRow.'</x:formula1></x:dataValidation>';
             $sheet = str_replace('</x:dataValidations>', $validation.'</x:dataValidations>', $sheet, $validationChanges);
-            $sheet = str_replace('<x:dataValidations count="9">', '<x:dataValidations count="10">', $sheet, $countChanges);
+            $sheet = str_replace('<x:dataValidations count="9">', '<x:dataValidations count="11">', $sheet, $countChanges);
             if (!$workbookChanges || !$relationshipChanges || !$typeChanges || !$validationChanges || !$countChanges || !$sectionValidationChanges) {
                 throw new \RuntimeException('The Excel template structure is not supported.');
             }
+            $sheet = $this->moveSubjectSelectionBeforeCode($sheet);
             $zip->addFromString('xl/workbook.xml', $workbook);
             $zip->addFromString('xl/_rels/workbook.xml.rels', $relationships);
             $zip->addFromString('[Content_Types].xml', $types);
@@ -140,9 +166,11 @@ class RoutineImportController extends Controller
                 [35, 18, 18]
             ));
             $zip->addFromString('xl/worksheets/sheet3.xml', $this->lookupWorksheetXml(
-                ['Subject Code', 'Subject Section'],
-                array_map(fn ($subject) => [(string) $subject->Code, $subject->SubjectSectionName], $subjects),
-                [22, 24]
+                ['Subject Code', 'Subject Section', 'Subject Department', 'Subject selection', 'Subject ID', 'Subject Name'],
+                array_map(fn ($subject) => [(string) $subject->Code, $subject->SubjectSectionName, $subject->DepartmentName,
+                    $subject->SubjectName.' | '.$subject->Code.' | '.($subject->SubjectSectionName ?: 'No section').' | '.($subject->DepartmentName ?: 'No department').' | ID '.$subject->SubjectID,
+                    (string) $subject->SubjectID, $subject->SubjectName], $subjects),
+                [22, 24, 35, 60, 16, 36]
             ));
             $zip->addFromString('xl/worksheets/sheet4.xml', $this->lookupWorksheetXml(
                 ['Room ID', 'Room Number'],
@@ -152,6 +180,46 @@ class RoutineImportController extends Controller
         } finally {
             $zip->close();
         }
+    }
+
+    /** Move the Subject dropdown next to its code without changing lookup-sheet references. */
+    private function moveSubjectSelectionBeforeCode(string $xml): string
+    {
+        $document = new \DOMDocument();
+        if (!$document->loadXML($xml, LIBXML_NONET)) throw new \RuntimeException('The Excel template worksheet is invalid.');
+        $xpath = new \DOMXPath($document);
+        $xpath->registerNamespace('x', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
+        $mapColumn = static function (string $column): string {
+            if ($column === 'P') return 'D';
+            if ($column >= 'D' && $column <= 'O') return chr(ord($column) + 1);
+            return $column;
+        };
+        foreach ($xpath->query('//x:sheetData/x:row') as $row) {
+            $cells = iterator_to_array($xpath->query('./x:c', $row));
+            foreach ($cells as $cell) {
+                $cell->setAttribute('r', preg_replace_callback('/^([A-Z])(\d+)$/', fn ($m) => $mapColumn($m[1]).$m[2], $cell->getAttribute('r')));
+                foreach ($xpath->query('./x:f', $cell) as $formula) {
+                    $formula->nodeValue = preg_replace_callback('/(?<![A-Za-z0-9_$!.])([D-P])(\d+)\b/', fn ($m) => $mapColumn($m[1]).$m[2], $formula->nodeValue);
+                }
+            }
+            usort($cells, fn ($a, $b) => ord($a->getAttribute('r')[0]) <=> ord($b->getAttribute('r')[0]));
+            foreach ($cells as $cell) $row->appendChild($cell);
+        }
+        foreach ($xpath->query('//x:dataValidation[@sqref]') as $validation) {
+            $validation->setAttribute('sqref', preg_replace_callback('/\b([A-P])(\d+)\b/', fn ($m) => $mapColumn($m[1]).$m[2], $validation->getAttribute('sqref')));
+        }
+        $columns = iterator_to_array($xpath->query('//x:cols/x:col'));
+        foreach ($columns as $column) {
+            $number = (int) $column->getAttribute('min');
+            if ((int) $column->getAttribute('max') !== $number || $number < 1 || $number > 17) throw new \RuntimeException('The Excel template column layout is not supported.');
+            $newNumber = ord($mapColumn(chr(64 + $number))) - 64;
+            $column->setAttribute('min', (string) $newNumber);
+            $column->setAttribute('max', (string) $newNumber);
+        }
+        usort($columns, fn ($a, $b) => (int) $a->getAttribute('min') <=> (int) $b->getAttribute('min'));
+        $parent = $xpath->query('//x:cols')->item(0);
+        foreach ($columns as $column) $parent->appendChild($column);
+        return $document->saveXML();
     }
 
     private function lookupWorksheetXml(array $headers, array $rows, array $widths): string
@@ -177,14 +245,15 @@ class RoutineImportController extends Controller
     private function lookupWorksheetRow(int $rowNumber, array $values, int $style): string
     {
         $cells = '';
-        foreach (['A', 'B', 'C'] as $index => $column) {
-            $value = (string) ($values[$index] ?? '');
+        foreach ($values as $index => $rawValue) {
+            $column = chr(65 + $index);
+            $value = (string) ($rawValue ?? '');
             $cells .= '<c r="'.$column.$rowNumber.'" s="'.$style.'" t="inlineStr"><is><t'
                 .(preg_match('/^\s|\s$/u', $value) ? ' xml:space="preserve"' : '')
                 .'>'.htmlspecialchars($value, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</t></is></c>';
         }
 
-        return '<row r="'.$rowNumber.'" spans="1:3">'.$cells.'</row>';
+        return '<row r="'.$rowNumber.'" spans="1:'.count($values).'">'.$cells.'</row>';
     }
 
     public function store(Request $request)
@@ -306,13 +375,18 @@ class RoutineImportController extends Controller
             $start = $this->time($data['in time'] ?? ''); $end = $this->time($data['out time'] ?? '');
             if ($weekday === null || !$start || !$end || $start >= $end) throw new \RuntimeException("Row {$line}: provide a valid day and start/end time.");
             $subjectCode = trim((string) ($data['subject code'] ?? '')); $subjectSection = trim((string) ($data['subject section'] ?? '')); $groupName = trim((string) ($data['group'] ?? '')); $teacherCode = trim((string) ($data['teacher code'] ?? '')); $roomNumber = trim((string) ($data['room number'] ?? '')); $roomId = trim((string) ($data['room id'] ?? ''));
+            $subjectId = trim((string) ($data['subject id'] ?? ''));
+            $subjectSelection = trim((string) ($data['subject selection'] ?? ''));
+            if ($subjectSelection !== '' && $subjectId === '') throw new \RuntimeException("Row {$line}: Subject ID was not calculated. Open the file in Excel, recalculate, and save it before uploading.");
+            if ($subjectId !== '' && (!ctype_digit($subjectId) || (int) $subjectId < 1)) throw new \RuntimeException("Row {$line}: Subject ID is invalid.");
             $normalizedSubjectCode = strtoupper(preg_replace('/\s+/', '', ltrim($subjectCode, '*')));
 
             $subjectQuery = DB::table('tblSubject as subject')
                 ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
-                ->where('subject.DepartmentID', $departmentId)
                 ->select('subject.*', 'section.SubjectSectionName');
-            if (ctype_digit($normalizedSubjectCode)) {
+            if ($subjectId !== '') {
+                $subjectQuery->where('subject.SubjectID', (int) $subjectId);
+            } elseif (ctype_digit($normalizedSubjectCode)) {
                 // Excel commonly converts 04211209 to 4211209.  Compare both
                 // values numerically, without changing the stored subject code.
                 $normalizedSubjectCode = ltrim($normalizedSubjectCode, '0') ?: '0';
@@ -324,11 +398,28 @@ class RoutineImportController extends Controller
                 $subjectQuery->whereRaw("REPLACE(UPPER(TRIM(subject.Code)), ' ', '') = ?", [$normalizedSubjectCode]);
             }
             $subjects = $subjectQuery->get();
-            if ($subjects->isEmpty()) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' was not found in the selected department.");
+            if ($subjectId !== '' && $subjects->isNotEmpty()) {
+                $actualCode = strtoupper(preg_replace('/\s+/', '', ltrim((string) $subjects->first()->Code, '*')));
+                $expectedCode = $normalizedSubjectCode;
+                if (ctype_digit($actualCode) && ctype_digit($expectedCode)) {
+                    $actualCode = ltrim($actualCode, '0') ?: '0';
+                    $expectedCode = ltrim($expectedCode, '0') ?: '0';
+                }
+                if ($actualCode !== $expectedCode || strcasecmp(trim((string) $subjects->first()->SubjectSectionName), $subjectSection) !== 0) {
+                    throw new \RuntimeException("Row {$line}: Subject Code or Subject Section does not match the selected Subject ID. Select the correct subject again.");
+                }
+            }
+            if ($subjects->isEmpty()) {
+                if ($subjectId !== '') throw new \RuntimeException("Row {$line}: Subject ID '{$subjectId}' was not found in this database. Download a new template and select the subject again.");
+                throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' was not found in any department. Add the subject or select it from a newly downloaded template.");
+            }
             if ($subjects->count() > 1 && $subjectSection === '') {
                 throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has multiple sections. Add the Subject Section column and select its section.");
             }
-            $subject = $subjectSection === '' ? $subjects->first() : $subjects->first(fn ($candidate) => strcasecmp(trim((string) $candidate->SubjectSectionName), $subjectSection) === 0);
+            $matches = $subjectSection === '' ? $subjects : $subjects->filter(fn ($candidate) => strcasecmp(trim((string) $candidate->SubjectSectionName), $subjectSection) === 0);
+            if ($matches->isEmpty()) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no section named '{$subjectSection}'.");
+            if ($matches->count() > 1) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' and section '{$subjectSection}' match multiple subjects. Resolve the duplicate subject records before importing.");
+            $subject = $matches->first();
             $teachers = DB::table('tblRosterPerson')->where('Status', 1)->where('EmployeeCode', $teacherCode)->get();
             $roomQuery = DB::table('tblRosterLocation as l')
                 ->leftJoin('tblDevice as d', function ($join) {
@@ -339,7 +430,6 @@ class RoutineImportController extends Controller
             if ($roomId !== '') $roomQuery->where('l.RosterLocationID', $roomId);
             else $roomQuery->whereRaw("REPLACE(REPLACE(REPLACE(UPPER(l.LocationName), 'ROOM', ''), '-', ''), ' ', '') = ?", [strtoupper(str_replace([' ', '-'], '', $roomNumber))]);
             $room = $roomQuery->first();
-            if (!$subject) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no section named '{$subjectSection}' in the selected department.");
             $sectionName = trim((string) ($data['section'] ?? ''));
             $section = null;
             if ($sectionName !== '') {

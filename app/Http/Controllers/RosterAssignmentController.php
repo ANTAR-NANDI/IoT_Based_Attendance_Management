@@ -190,8 +190,9 @@ class RosterAssignmentController extends Controller
             'semesters' => DB::table('tblSemester')->where('Status', 1)->orderBy('SortOrder')->orderBy('SemesterName')->get(),
             'selectedAcademicSetup' => $selectedAcademicSetup,
             'subjects' => DB::table('tblSubject as subject')
-                ->join('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
-                ->select('subject.*', 'section.SubjectSectionName')
+                ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+                ->leftJoin('tblDepartment as subject_department', 'subject.DepartmentID', '=', 'subject_department.DepartmentID')
+                ->select('subject.*', 'section.SubjectSectionName', 'subject_department.DepartmentName as SubjectDepartmentName')
                 ->orderBy('subject.SubjectName')->orderBy('section.SubjectSectionName')->get(),
             'subjectGroups' => DB::table('tblSubjectGroup')->where('Status', 1)->orderBy('SubjectGroupName')->get(),
         ];
@@ -251,8 +252,6 @@ class RosterAssignmentController extends Controller
                 if (empty($input[$field])) throw \Illuminate\Validation\ValidationException::withMessages([$field => "Select the class {$label}."]);
             }
             if (empty($input['CustomStartTime']) || empty($input['CustomEndTime'])) throw \Illuminate\Validation\ValidationException::withMessages(['CustomStartTime' => 'Enter the exact class start and end time.']);
-            $subject = DB::table('tblSubject')->where('SubjectID', $input['SubjectID'])->first(['DepartmentID', 'SubjectType']);
-            if ((int) $subject->DepartmentID !== (int) $input['DepartmentID']) throw \Illuminate\Validation\ValidationException::withMessages(['SubjectID' => 'The subject must belong to the selected department.']);
             if (($input['LabGroupMode'] ?? 'WholeBatch') === 'Group') {
                 $groupMatches = !empty($input['SubjectGroupID']) && DB::table('tblSubjectGroup')->where('SubjectGroupID', $input['SubjectGroupID'])->where('Status', 1)->where('DepartmentID', $input['DepartmentID'])->where('BatchID', $input['BatchID'])->exists();
                 if (!$groupMatches) {
@@ -362,9 +361,6 @@ class RosterAssignmentController extends Controller
                 throw \Illuminate\Validation\ValidationException::withMessages(["RoutineRows.{$index}.ProxyPersonID" => 'The proxy teacher must be different from the teacher.']);
             }
             $departmentId = (int) $row['DepartmentID'];
-            if ((int) DB::table('tblSubject')->where('SubjectID', $row['SubjectID'])->value('DepartmentID') !== $departmentId) {
-                throw \Illuminate\Validation\ValidationException::withMessages(["RoutineRows.{$index}.SubjectID" => 'The subject must belong to the selected department.']);
-            }
             if ((int) DB::table('tblBatch')->where('BatchID', $row['BatchID'])->value('DepartmentID') !== $departmentId) {
                 throw \Illuminate\Validation\ValidationException::withMessages(["RoutineRows.{$index}.BatchID" => 'The batch must belong to the selected department.']);
             }

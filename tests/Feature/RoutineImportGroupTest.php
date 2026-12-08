@@ -45,6 +45,19 @@ class RoutineImportGroupTest extends TestCase
         $this->assertSame(1, $this->resolve(1)[0]['group']->SubjectGroupID);
     }
 
+    public function test_routine_accepts_subject_owned_by_another_department(): void
+    {
+        DB::table('tblSubject')->where('SubjectID', 1)->update(['DepartmentID' => 2]);
+        $this->assertSame(1, $this->resolve(1)[0]['subject']->SubjectID);
+    }
+
+    public function test_ambiguous_subject_code_and_section_are_rejected(): void
+    {
+        DB::table('tblSubject')->insert(['SubjectID' => 2, 'Code' => 'CSE101', 'DepartmentID' => 2, 'SubjectSectionID' => 1, 'SubjectType' => 'Theory']);
+        $this->expectExceptionMessage('match multiple subjects');
+        $this->resolve(1);
+    }
+
     public function test_section_is_resolved_for_selected_batch(): void
     {
         $this->assertSame(1, $this->resolve(1, 'A')[0]['section']->AcademicSectionID);

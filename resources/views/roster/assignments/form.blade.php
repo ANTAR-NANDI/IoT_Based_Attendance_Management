@@ -40,7 +40,7 @@
                         <label>Subject</label>
                         <select id="subject-id" name="SubjectID" class="select2-subject mt-1 w-full rounded border p-2" disabled>
                             <option value="">Search subject by code or name</option>
-                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" data-subject-type="{{ strtolower(trim($subject->SubjectType ?? 'Theory')) }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }}</option>@endforeach
+                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" data-subject-type="{{ strtolower(trim($subject->SubjectType ?? 'Theory')) }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }} · {{ $subject->SubjectDepartmentName }}</option>@endforeach
                         </select>
                     </div>
                 </div>
@@ -96,7 +96,7 @@
         const semesterId = String(semesterSelect.value);
         const batchIds = [...batchSelect.options].slice(1).filter(option => option.dataset.departmentId === departmentId).map(option => String(option.value));
         filterOptions(batchSelect, batchIds, semesterId ? 'Select batch' : 'Select semester first');
-        const subjectIds = [...subjectSelect.options].slice(1).filter(option => option.dataset.departmentId === departmentId).map(option => String(option.value));
+        const subjectIds = [...subjectSelect.options].slice(1).map(option => String(option.value));
         filterOptions(subjectSelect, subjectIds, departmentId ? 'Select subject' : 'Select department first');
         if (window.jQuery) window.jQuery(subjectSelect).trigger('change.select2');
         updateLabGroupFields();
