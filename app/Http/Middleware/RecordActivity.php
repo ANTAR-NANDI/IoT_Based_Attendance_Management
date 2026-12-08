@@ -15,7 +15,7 @@ class RecordActivity
     {
         $name = $request->route()?->getName() ?? '';
         $method = $request->method();
-        $report = Str::is(['reports.*', 'employee.attendance.report', 'employee.attendance.pdf', 'campus-attendance.report', 'activity.export'], $name);
+        $report = Str::is(['reports.*', 'employee.attendance.report', 'employee.attendance.pdf', 'campus-attendance.report', 'activity.export', 'data-exports.download'], $name);
         $mutation = in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true);
         if (!$mutation && !($method === 'GET' && $report && !Str::endsWith($name, '.subjects'))) return $next($request);
 
@@ -23,7 +23,7 @@ class RecordActivity
         $action = match (true) {
             Str::contains($name, '.import.') && $mutation => 'Upload',
             $name === 'reports.teacher-daily-attendance.corrections.store' => 'Edit',
-            Str::endsWith($name, ['.pdf', '.csv']) || $name === 'activity.export' => 'Download',
+            Str::endsWith($name, ['.pdf', '.csv']) || in_array($name, ['activity.export', 'data-exports.download'], true) => 'Download',
             !$mutation => 'View',
             $method === 'DELETE' => 'Delete',
             in_array($method, ['PUT', 'PATCH'], true) => 'Update',
@@ -45,7 +45,9 @@ class RecordActivity
             if (!Str::is('permissions.*', $name) || $failed) {
                 $after = $mutation && !$failed ? ActivityLog::snapshot($target, $lookupId ?: $id) : null;
                 if ($mutation && !$failed && $request->attributes->has('activity_after')) $after = $request->attributes->get('activity_after');
-                ActivityLog::record($request, $module, $action, $failed ? 'Failed' : 'Successful', $action.' · '.$name, $id, $before, $after);
+                $description = $action.' · '.$name;
+                if ($name === 'data-exports.download') $description .= ' · '.(string) $request->route('type');
+                ActivityLog::record($request, $module, $action, $failed ? 'Failed' : 'Successful', $description, $id, $before, $after);
             }
             return $response;
         } catch (Throwable $exception) {
@@ -67,6 +69,7 @@ class RecordActivity
             Str::is('reports.teacher-daily-attendance.corrections.*', $name), $name === 'campus-attendance.approval' => 'Attendance',
             Str::is('reports.*', $name), Str::is('employee.attendance.*', $name), $name === 'campus-attendance.report' => 'Report',
             Str::is('activity.*', $name) => 'Activity log',
+            Str::is('data-exports.*', $name) => 'Data export',
             default => 'System',
         };
     }

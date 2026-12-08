@@ -30,6 +30,7 @@ class PermissionCatalog
     /** Unmapped administration routes are denied. */
     public static function forRoute(string $name): ?string
     {
+        if (Str::is('data-exports.*', $name)) return 'permissions.manage';
         if (Str::is('permissions.*', $name)) return 'permissions.manage';
         if (Str::is('report-settings.*', $name)) return 'settings.manage';
         if ($name === 'activity.index' || $name === 'activity.show') return 'audit.view';

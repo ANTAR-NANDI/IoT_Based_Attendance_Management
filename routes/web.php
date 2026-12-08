@@ -53,6 +53,8 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware(['activity', 'route.permission'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/dashboard/data-exports', [\App\Http\Controllers\DataExportController::class, 'index'])->name('data-exports.index');
+    Route::get('/dashboard/data-exports/{type}', [\App\Http\Controllers\DataExportController::class, 'download'])->name('data-exports.download');
     Route::get('dashboard/student-enrollments', [\App\Http\Controllers\StudentEnrollmentController::class, 'index'])->name('student-enrollments.index');
     Route::get('dashboard/student-enrollments/create', [\App\Http\Controllers\StudentEnrollmentController::class, 'create'])->name('student-enrollments.create');
     Route::post('dashboard/student-enrollments', [\App\Http\Controllers\StudentEnrollmentController::class, 'store'])->name('student-enrollments.store');
