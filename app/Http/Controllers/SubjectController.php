@@ -61,7 +61,7 @@ class SubjectController extends Controller
             // Sec A and Sec B), so its course code is not globally unique.
             'Code' => 'required|max:20',
             'SubjectName' => 'required|max:150',
-            'SubjectType' => 'required|in:Theory,Lab,Viva',
+            'SubjectType' => 'required|string|max:20',
             'SubjectSectionID' => 'nullable|exists:tblSubjectSection,SubjectSectionID',
             'DepartmentID' => 'required'
         ]);
@@ -128,7 +128,7 @@ class SubjectController extends Controller
             // Keep duplicate course codes valid for separately listed sections.
             'Code' => 'required|max:20',
             'SubjectName' => 'required|max:150',
-            'SubjectType' => 'required|in:Theory,Lab,Viva',
+            'SubjectType' => 'required|string|max:20',
             'SubjectSectionID' => 'nullable|exists:tblSubjectSection,SubjectSectionID',
             'DepartmentID' => 'required'
         ]);

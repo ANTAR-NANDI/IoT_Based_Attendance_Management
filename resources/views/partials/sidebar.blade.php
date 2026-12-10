@@ -5,7 +5,7 @@
             ['route' => 'dashboard', 'label' => 'Dashboard'],
             ['route' => 'permissions.index', 'label' => 'Roles & Permissions'],
             ['route' => 'activity.index', 'label' => 'Activity Log'],
-            ['heading' => 'Roster Setup'],
+            ['heading' => 'Faculty Setup'],
             ['route' => 'departments.index', 'label' => 'Departments'],
             ['route' => 'designations.index', 'label' => 'Designations'],
             ['route' => 'roster.people.index', 'label' => 'Faculties'],
@@ -61,6 +61,7 @@
         }
         $sectionColors = [
             'default' => ['heading' => 'text-sky-300', 'dot' => 'bg-sky-400', 'active' => 'bg-sky-500/20 ring-sky-400/30'],
+            'Faculty Setup' => ['heading' => 'text-cyan-300', 'dot' => 'bg-cyan-400', 'active' => 'bg-cyan-500/20 ring-cyan-400/30'],
             'Roster Setup' => ['heading' => 'text-sky-300', 'dot' => 'bg-sky-400', 'active' => 'bg-sky-500/20 ring-sky-400/30'],
             'Academic Setup' => ['heading' => 'text-amber-300', 'dot' => 'bg-amber-400', 'active' => 'bg-amber-500/20 ring-amber-400/30'],
             'Student Management' => ['heading' => 'text-emerald-300', 'dot' => 'bg-emerald-400', 'active' => 'bg-emerald-500/20 ring-emerald-400/30'],

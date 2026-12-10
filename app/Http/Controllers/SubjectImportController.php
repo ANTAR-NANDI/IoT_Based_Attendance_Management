@@ -84,7 +84,6 @@ class SubjectImportController extends Controller
         $headers = array_map(fn ($value) => Str::lower(trim(str_replace('*', '', (string) $value))), $rows[0]);
         $required = ['subject code', 'subject name', 'department'];
         if (array_diff($required, $headers)) throw new \RuntimeException('Use the downloaded template. Required columns are Subject Code, Subject Name, and Department.');
-        if (!array_intersect(['subject section', 'subject session', 'teaching section'], $headers)) throw new \RuntimeException('Missing required column: Subject Section.');
         $departments = DB::table('tblDepartment')->where('Status', 1)->get()->groupBy(fn ($department) => Str::lower(trim($department->DepartmentName)));
         $seen = [];
         $result = [];
@@ -100,7 +99,6 @@ class SubjectImportController extends Controller
             // Accept legacy column headings while standardizing new imports on "Subject Section".
             $sectionName = trim((string) ($data['subject section'] ?? $data['subject session'] ?? $data['teaching section'] ?? ''));
             if (!$code || !$name || !$departmentName) throw new \RuntimeException("Row {$line}: Subject Code, Subject Name, and Department are required.");
-            if ($sectionName === '') throw new \RuntimeException("Row {$line}: Subject Section is required.");
             $matchingDepartments = $departments->get(Str::lower($departmentName));
             if (!$matchingDepartments) throw new \RuntimeException("Row {$line}: department '{$departmentName}' was not found or is inactive.");
             if ($matchingDepartments->count() !== 1) throw new \RuntimeException("Row {$line}: department '{$departmentName}' matches multiple active departments. Rename them to unique names before importing.");
@@ -138,7 +136,7 @@ class SubjectImportController extends Controller
 
     private function importWorksheetXml(int $departmentLastRow): string
     {
-        $headers = ['Subject Code *', 'Subject Name *', 'Department *', 'Subject Type', 'Subject Section *', 'Department ID', 'Department Code'];
+        $headers = ['Subject Code *', 'Subject Name *', 'Department *', 'Subject Type', 'Subject Section', 'Department ID', 'Department Code'];
         $rows = [$this->xlsxRow(1, $headers, 1)];
         for ($row = 2; $row <= 501; $row++) {
             $idFormula = 'IFERROR(INDEX(Departments!$B$2:$B$'.$departmentLastRow.',MATCH(C'.$row.',Departments!$A$2:$A$'.$departmentLastRow.',0)),"")';

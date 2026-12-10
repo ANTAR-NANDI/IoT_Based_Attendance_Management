@@ -8,14 +8,26 @@ use Illuminate\Validation\Rule;
 
 class RosterLocationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $sortColumns = ['room' => 'l.LocationName', 'type' => 'l.LocationType', 'device' => 'd.DeviceName', 'status' => 'l.Status'];
+        $sort = is_string($request->query('sort')) && isset($sortColumns[$request->query('sort')]) ? $request->query('sort') : 'room';
+        $direction = $request->query('direction') === 'desc' ? 'desc' : 'asc';
+        $search = is_string($request->query('search')) ? trim($request->query('search')) : '';
         $locations = DB::table('tblRosterLocation as l')
             ->leftJoin('tblDevice as d', 'l.DeviceID', '=', 'd.DeviceID')
             ->select('l.*', 'd.DeviceName', 'd.IPAddress', 'd.SerialNo', 'd.Status as DeviceStatus')
-            ->orderBy('l.LocationName')
-            ->paginate(20);
-        return view('roster.locations.index', compact('locations'));
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($query) use ($search) {
+                    foreach (['l.LocationName', 'l.LocationType', 'd.DeviceName', 'd.IPAddress', 'd.SerialNo'] as $index => $column) {
+                        $query->{$index === 0 ? 'where' : 'orWhere'}($column, 'like', '%'.$search.'%');
+                    }
+                });
+            })
+            ->orderBy($sortColumns[$sort], $direction)
+            ->orderBy('l.RosterLocationID')
+            ->paginate(20)->withQueryString();
+        return view('roster.locations.index', compact('locations', 'sort', 'direction', 'search'));
     }
     public function create() { return view('roster.locations.form', ['location' => null]); }
     public function store(Request $request)
