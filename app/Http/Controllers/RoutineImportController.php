@@ -134,6 +134,12 @@ class RoutineImportController extends Controller
                     $sheet = str_replace($name.'!$A$2:$C$1000', $name.'!$A$2:$C$'.$lastRow, $sheet);
                 }
             }
+            // Names alone are not necessarily unique. Do not silently fill in
+            // the first matching teacher's code when two people share a name.
+            $lastTeacherRow = max(1000, count($teachers) + 1);
+            $sheet = preg_replace_callback('/IF\(F(\d+)&lt;&gt;"",VLOOKUP\(F\1,Teachers!\$A\$2:\$C\$\d+,([23]),FALSE\),""\)/',
+                fn ($match) => 'IF(AND(F'.$match[1].'&lt;&gt;"",COUNTIF(Teachers!$A$2:$A$'.$lastTeacherRow.',F'.$match[1].')=1),VLOOKUP(F'.$match[1].',Teachers!$A$2:$C$'.$lastTeacherRow.','.$match[2].',FALSE),"")', $sheet);
+            if ($sheet === null) throw new \RuntimeException('The Excel template teacher formulas could not be prepared.');
             $validation = '<x:dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="N2:N501"><x:formula1>Groups!$A$2:$A$'.$lastGroupRow.'</x:formula1></x:dataValidation>';
             $sheet = str_replace('</x:dataValidations>', $validation.'</x:dataValidations>', $sheet, $validationChanges);
             $sheet = str_replace('<x:dataValidations count="9">', '<x:dataValidations count="10">', $sheet, $countChanges);
@@ -157,7 +163,7 @@ class RoutineImportController extends Controller
             ));
             $zip->addFromString('xl/worksheets/sheet2.xml', $this->lookupWorksheetXml(
                 ['Teacher Name', 'Short Name', 'Teacher Code'],
-                array_map(fn ($teacher) => [$teacher->PersonName.' ['.$teacher->EmployeeCode.']', $teacher->ShortName, $teacher->EmployeeCode], $teachers),
+                array_map(fn ($teacher) => [$teacher->PersonName, $teacher->ShortName, $teacher->EmployeeCode], $teachers),
                 [35, 18, 18]
             ));
             $zip->addFromString('xl/worksheets/sheet3.xml', $this->lookupWorksheetXml(
