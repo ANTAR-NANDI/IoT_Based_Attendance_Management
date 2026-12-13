@@ -263,21 +263,23 @@ class RoutineImportController extends Controller
     {
         $input = $request->validate([
             'DepartmentID' => ['required', 'exists:tblDepartment,DepartmentID'],
-            'BatchID' => ['required', 'exists:tblBatch,BatchID'],
-            'SessionID' => ['required', 'exists:tblSession,SessionID'],
-            'SemesterID' => ['required', 'exists:tblSemester,SemesterID'],
+            'BatchID' => ['nullable', 'required_with:SessionID,SemesterID', 'exists:tblBatch,BatchID'],
+            'SessionID' => ['nullable', 'required_with:SemesterID', 'exists:tblSession,SessionID'],
+            'SemesterID' => ['nullable', 'required_with:SessionID', 'exists:tblSemester,SemesterID'],
             'StartDate' => ['required', 'date'],
             'EndDate' => ['required', 'date', 'after_or_equal:StartDate'],
             'routine_file' => ['required', 'file', 'mimes:xlsx,csv', 'max:5120'],
         ]);
-        $batch = DB::table('tblBatch')->where('BatchID', $input['BatchID'])->first();
-        if ((int) $batch->DepartmentID !== (int) $input['DepartmentID']) {
+        $input += ['BatchID' => null, 'SessionID' => null, 'SemesterID' => null];
+        foreach (['BatchID', 'SessionID', 'SemesterID'] as $field) if ($input[$field] === '') $input[$field] = null;
+        $batch = !empty($input['BatchID']) ? DB::table('tblBatch')->where('BatchID', $input['BatchID'])->first() : null;
+        if ($batch && (int) $batch->DepartmentID !== (int) $input['DepartmentID']) {
             return back()->withInput()->withErrors(['BatchID' => 'Select a batch that belongs to the selected department.']);
         }
 
         try {
             $rows = $this->readRows($request->file('routine_file')->getPathname(), $request->file('routine_file')->getClientOriginalExtension());
-            $routines = $this->resolveRows($rows, (int) $input['DepartmentID'], (int) $input['BatchID'], $input['StartDate'], $input['EndDate']);
+            $routines = $this->resolveRows($rows, (int) $input['DepartmentID'], $batch ? (int) $batch->BatchID : null, $input['StartDate'], $input['EndDate']);
         } catch (\RuntimeException $exception) {
             return back()->withInput()->withErrors(['routine_file' => $exception->getMessage()]);
         }
@@ -309,7 +311,7 @@ class RoutineImportController extends Controller
                     $seen[$fingerprint] = true;
                 }
             }
-            DB::table('tblBatchAcademicSetup')->updateOrInsert(
+            if (!empty($input['BatchID']) && !empty($input['SessionID']) && !empty($input['SemesterID'])) DB::table('tblBatchAcademicSetup')->updateOrInsert(
                 ['DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'], 'SessionID' => $input['SessionID'], 'SemesterID' => $input['SemesterID']],
                 ['updated_at' => now(), 'created_at' => now()]
             );
@@ -346,10 +348,10 @@ class RoutineImportController extends Controller
         }
 
         return redirect()->route($request->user()->hasPermission('routine.view') ? 'roster.assignments.index' : 'roster.assignments.import.create', $request->user()->hasPermission('routine.view') ? ['month' => Carbon::parse($input['StartDate'])->format('Y-m')] : [])
-            ->with('success', count($routines).' routine row(s) imported for '.$batch->BatchName.'.');
+            ->with('success', count($routines).' routine row(s) imported'.($batch ? ' for '.$batch->BatchName : '').'.');
     }
 
-    private function resolveRows(array $rows, int $departmentId, int $batchId, string $startDate, string $endDate): array
+    private function resolveRows(array $rows, int $departmentId, ?int $batchId, string $startDate, string $endDate): array
     {
         $required = ['day', 'in time', 'out time', 'subject code', 'teacher code', 'room number'];
         if (!$rows) throw new \RuntimeException('The Excel file has no data rows.');
@@ -437,11 +439,13 @@ class RoutineImportController extends Controller
             $sectionName = trim((string) ($data['section'] ?? ''));
             $section = null;
             if ($sectionName !== '') {
+                if ($batchId === null) throw new \RuntimeException("Row {$line}: select a Batch before specifying a student Section.");
                 $section = DB::table('tblAcademicSection')->where('Status', 1)->where('DepartmentID', $departmentId)->where('BatchID', $batchId)->whereRaw('LOWER(AcademicSectionName) = ?', [strtolower($sectionName)])->first();
                 if (!$section) throw new \RuntimeException("Row {$line}: section '{$sectionName}' was not found or is inactive for the selected department and batch.");
             }
             $group = null;
             if ($groupName !== '') {
+                if ($batchId === null) throw new \RuntimeException("Row {$line}: select a Batch before specifying a student Group.");
                 $group = DB::table('tblSubjectGroup')->where('Status', 1)->where('DepartmentID', $departmentId)->where('BatchID', $batchId)->whereRaw('LOWER(SubjectGroupName) = ?', [strtolower($groupName)])->first();
                 if (!$group) throw new \RuntimeException("Row {$line}: group '{$groupName}' was not found or is inactive.");
             }

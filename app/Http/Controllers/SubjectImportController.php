@@ -46,7 +46,8 @@ class SubjectImportController extends Controller
         }
 
         $imported = 0;
-        DB::transaction(function () use ($subjects, &$skippedRows, &$imported) {
+        $updated = 0;
+        DB::transaction(function () use ($subjects, &$skippedRows, &$imported, &$updated) {
             // Serialize subject imports across departments because the duplicate
             // identity is the subject code and section, regardless of department.
             DB::table('tblDepartment')->orderBy('DepartmentID')->lockForUpdate()->get();
@@ -58,8 +59,24 @@ class SubjectImportController extends Controller
                     ->whereRaw('LOWER(TRIM(subject.Code)) = ?', [Str::lower($subject['Code'])]);
                 if ($subject['Section'] === '') $existing->whereNull('subject.SubjectSectionID');
                 else $existing->whereRaw('LOWER(TRIM(section.SubjectSectionName)) = ?', [Str::lower($subject['Section'])]);
-                if ($existing->exists()) {
-                    $skippedRows[] = $line;
+                $matches = $existing->select('subject.SubjectID', 'subject.DepartmentID')->limit(2)->get();
+                if ($matches->count() > 1) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['subject_file' => "Row {$line}: this Subject Code and Section match multiple existing subjects. Resolve the duplicates before importing. No records were saved."]);
+                }
+                if ($matches->count() === 1) {
+                    $match = $matches->first();
+                    if ((int) $match->DepartmentID !== (int) $subject['DepartmentID']
+                        && \Illuminate\Support\Facades\Schema::hasTable('student_subject_enrollments')
+                        && DB::table('student_subject_enrollments')->where('subject_id', $match->SubjectID)->exists()) {
+                        throw \Illuminate\Validation\ValidationException::withMessages(['subject_file' => "Row {$line}: the department of a subject used by student enrollments cannot be changed. No records were saved."]);
+                    }
+                    DB::table('tblSubject')->where('SubjectID', $match->SubjectID)->update([
+                        'SubjectName' => $subject['SubjectName'],
+                        'SubjectType' => $subject['SubjectType'],
+                        'DepartmentID' => $subject['DepartmentID'],
+                        'updated_at' => now(),
+                    ]);
+                    $updated++;
                     continue;
                 }
                 $subject['SubjectSectionID'] = null;
@@ -73,7 +90,7 @@ class SubjectImportController extends Controller
         });
 
         sort($skippedRows);
-        $message = $imported.' subject(s) imported; '.count($skippedRows).' duplicate row(s) skipped.';
+        $message = $imported.' subject(s) added; '.$updated.' updated; '.count($skippedRows).' duplicate row(s) in the file skipped.';
         if ($skippedRows) $message .= ' Skipped row(s): '.implode(', ', array_slice($skippedRows, 0, 30)).(count($skippedRows) > 30 ? ', …' : '').'.';
         return redirect()->route('subjects.index')->with('success', $message);
     }
