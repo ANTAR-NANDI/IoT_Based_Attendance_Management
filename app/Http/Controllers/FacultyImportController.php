@@ -42,15 +42,32 @@ class FacultyImportController extends Controller
 
         try {
             $rows = $this->readRows($request->file('faculty_file')->getPathname(), $request->file('faculty_file')->getClientOriginalExtension());
+        $counts = DB::transaction(function () use ($rows, $request) {
+            DB::table('tblDepartment')->orderBy('DepartmentID')->lockForUpdate()->get();
             $faculties = $this->resolveRows($rows);
-        DB::transaction(function () use ($faculties) {
+            if (collect($faculties)->contains(fn ($faculty) => $faculty['_person_id'] !== null) && !$request->user()->hasPermission('employee.edit')) {
+                throw new \RuntimeException('Updating existing faculties requires the Edit Employee permission. No records were imported.');
+            }
+            $added = 0; $updated = 0;
             foreach ($faculties as $faculty) {
                 $line = $faculty['_row_number'];
                 $email = $faculty['AccountEmail'];
-                unset($faculty['AccountEmail'], $faculty['_row_number']);
+                $personId = $faculty['_person_id'];
+                $accountId = $faculty['_account_id'];
+                unset($faculty['AccountEmail'], $faculty['_row_number'], $faculty['_person_id'], $faculty['_account_id']);
                 try {
-                $personId = DB::table('tblRosterPerson')->insertGetId($faculty + ['created_at' => now(), 'updated_at' => now()]);
-                DB::table('users')->insert([
+                if ($personId !== null) {
+                    // Preserve the existing person's attendance category and ID.
+                    unset($faculty['CampusRole']);
+                    DB::table('tblRosterPerson')->where('RosterPersonID', $personId)->update($faculty + ['updated_at' => now()]);
+                    $updated++;
+                } else {
+                    $personId = DB::table('tblRosterPerson')->insertGetId($faculty + ['created_at' => now(), 'updated_at' => now()]);
+                    $added++;
+                }
+                if ($accountId !== null) {
+                    DB::table('users')->where('id', $accountId)->update(['name' => $faculty['PersonName'], 'email' => $email, 'updated_at' => now()]);
+                } else DB::table('users')->insert([
                     'name' => $faculty['PersonName'],
                     'email' => $email,
                     'password' => Hash::make('123456'),
@@ -64,12 +81,13 @@ class FacultyImportController extends Controller
                     throw new \RuntimeException("Row {$line}: the database could not save this teacher or account. Check the ID and email; contact the administrator if the problem continues.", 0, $exception);
                 }
             }
+            return [$added, $updated];
         });
         } catch (\RuntimeException $exception) {
             return back()->withErrors(['faculty_file' => $exception->getMessage()]);
         }
 
-        return redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'roster.people.import.create')->with('success', count($faculties).' faculty member(s) imported successfully.');
+        return redirect()->route($request->user()->hasPermission('employee.view') ? 'roster.people.index' : 'roster.people.import.create')->with('success', $counts[0].' faculty member(s) added; '.$counts[1].' updated.');
     }
 
     private function resolveRows(array $rows): array
@@ -84,14 +102,13 @@ class FacultyImportController extends Controller
 
         $departments = DB::table('tblDepartment')->where('Status', 1)->get()->keyBy(fn ($row) => Str::lower(trim($row->DepartmentName)));
         $designations = DB::table('tblDesignation')->where('Status', 1)->get()->keyBy(fn ($row) => Str::lower(trim($row->DesignationName)));
-        $existingCodes = DB::table('tblRosterPerson')->whereNotNull('EmployeeCode')->pluck('EmployeeCode')->map(fn ($value) => Str::lower(trim($value)))->all();
-        $existingZktIds = DB::table('tblRosterPerson')->whereNotNull('ZKUserID')->pluck('ZKUserID')->map(fn ($value) => Str::lower(trim($value)))->all();
-        $existingEmails = DB::table('users')->pluck('email')->map(fn ($value) => Str::lower(trim($value)))->all();
-        $codeSeen = array_flip($existingCodes);
-        $zktSeen = array_flip($existingZktIds);
-        $numericZktSeen = [];
-        foreach ($existingZktIds as $existingId) if (($key = DailyPunches::biometricKey($existingId)) !== null) $numericZktSeen[$key] = true;
-        $emailSeen = array_flip($existingEmails);
+        $people = DB::table('tblRosterPerson')->lockForUpdate()->get(['RosterPersonID', 'EmployeeCode', 'ZKUserID', 'CampusRole']);
+        $accounts = DB::table('users')->lockForUpdate()->get(['id', 'RosterPersonID', 'email', 'role']);
+        $peopleByCode = $people->filter(fn ($p) => filled($p->EmployeeCode))->groupBy(fn ($p) => Str::lower(trim($p->EmployeeCode)));
+        $peopleByZkt = $people->filter(fn ($p) => filled($p->ZKUserID))->groupBy(fn ($p) => DailyPunches::biometricKey($p->ZKUserID) ?? Str::lower(trim($p->ZKUserID)));
+        $accountsByPerson = $accounts->filter(fn ($a) => $a->RosterPersonID !== null)->groupBy('RosterPersonID');
+        $accountsByEmail = $accounts->groupBy(fn ($a) => Str::lower(trim($a->email)));
+        $codeSeen = []; $zktSeen = []; $emailSeen = [];
         $result = [];
 
         foreach (array_slice($rows, 1) as $index => $row) {
@@ -126,25 +143,30 @@ class FacultyImportController extends Controller
             if (!in_array($workMode, ['Normal', 'Roster', 'Both'], true)) throw new \RuntimeException("Row {$line}: Schedule Mode must be Normal, Roster or Both.");
             if (!in_array($status, ['active', 'inactive'], true)) throw new \RuntimeException("Row {$line}: Status must be Active or Inactive.");
 
-            if ($employeeCode !== '') {
-                $key = Str::lower($employeeCode);
-                if (isset($codeSeen[$key])) throw new \RuntimeException("Row {$line}: Faculty Code '{$employeeCode}' already exists or is duplicated in this file.");
-                $codeSeen[$key] = true;
-            }
+            $key = Str::lower($employeeCode);
+            if (isset($codeSeen[$key])) throw new \RuntimeException("Row {$line}: Faculty Code '{$employeeCode}' is duplicated in this file. No records were imported.");
+            $codeSeen[$key] = true;
+            $matches = $peopleByCode->get($key, collect());
+            if ($matches->count() > 1) throw new \RuntimeException("Row {$line}: Faculty Code '{$employeeCode}' matches multiple people. Resolve the duplicates before importing.");
+            $person = $matches->first();
+            if ($person && $person->CampusRole === 'Student') throw new \RuntimeException("Row {$line}: Faculty Code '{$employeeCode}' belongs to a student and cannot be overwritten.");
+            $personId = $person?->RosterPersonID;
+            $linkedAccounts = $personId !== null ? $accountsByPerson->get($personId, collect()) : collect();
+            if ($linkedAccounts->count() > 1 || ($linkedAccounts->count() === 1 && $linkedAccounts->first()->role !== 'employee')) throw new \RuntimeException("Row {$line}: this faculty has multiple or privileged login accounts; update the account separately.");
+            $account = $linkedAccounts->first();
             if ($zktUserId !== '') {
-                $key = Str::lower($zktUserId);
-                if (isset($zktSeen[$key])) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' already exists or is duplicated in this file.");
                 $numericKey = DailyPunches::biometricKey($zktUserId);
                 if ($numericKey === null || $numericKey === '0' || strlen($numericKey) > 18) throw new \RuntimeException("Row {$line}: ZKT User ID must be numeric and between 1 and 18 digits.");
-                if ($numericKey !== null && isset($numericZktSeen[$numericKey])) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' is already assigned to another person.");
-                $zktSeen[$key] = true;
-                if ($numericKey !== null) $numericZktSeen[$numericKey] = true;
+                if (isset($zktSeen[$numericKey]) || $peopleByZkt->get($numericKey, collect())->contains(fn ($owner) => (int) $owner->RosterPersonID !== (int) $personId)) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' is already assigned to another person or duplicated in this file.");
+                $zktSeen[$numericKey] = true;
             }
-            if (isset($emailSeen[$email])) throw new \RuntimeException("Row {$line}: Email '{$email}' already has an account or is duplicated in this file.");
+            if (isset($emailSeen[$email]) || $accountsByEmail->get($email, collect())->contains(fn ($owner) => (int) $owner->id !== (int) ($account?->id ?? 0))) throw new \RuntimeException("Row {$line}: Email '{$email}' already has another account or is duplicated in this file.");
             $emailSeen[$email] = true;
 
             $result[] = [
                 '_row_number' => $line,
+                '_person_id' => $personId,
+                '_account_id' => $account?->id,
                 'EmployeeCode' => $employeeCode ?: null,
                 'PersonName' => $name,
                 'ShortName' => $shortName ?: null,
@@ -155,7 +177,7 @@ class FacultyImportController extends Controller
                 'CampusRole' => 'Faculty',
                 'RunsRoster' => $workMode !== 'Normal',
                 'WorkMode' => $workMode,
-                'ZKUserID' => $zktUserId ?: null,
+                'ZKUserID' => $zktUserId !== '' ? $zktUserId : ($person?->ZKUserID ?: null),
                 'Status' => $status === 'active',
                 'AccountEmail' => $email,
             ];
