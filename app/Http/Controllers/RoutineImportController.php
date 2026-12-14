@@ -403,26 +403,14 @@ class RoutineImportController extends Controller
                 $subjectQuery->whereRaw("REPLACE(UPPER(TRIM(subject.Code)), ' ', '') = ?", [$normalizedSubjectCode]);
             }
             $subjects = $subjectQuery->get();
-            if ($subjectId !== '' && $subjects->isNotEmpty()) {
-                $actualCode = strtoupper(preg_replace('/\s+/', '', ltrim((string) $subjects->first()->Code, '*')));
-                $expectedCode = $normalizedSubjectCode;
-                if (ctype_digit($actualCode) && ctype_digit($expectedCode)) {
-                    $actualCode = ltrim($actualCode, '0') ?: '0';
-                    $expectedCode = ltrim($expectedCode, '0') ?: '0';
-                }
-                if ($actualCode !== $expectedCode || strcasecmp(trim((string) $subjects->first()->SubjectSectionName), $subjectSection) !== 0) {
-                    throw new \RuntimeException("Row {$line}: Subject Code or Subject Section does not match the selected Subject ID. Select the correct subject again.");
-                }
-            }
             if ($subjects->isEmpty()) {
                 if ($subjectId !== '') throw new \RuntimeException("Row {$line}: Subject ID '{$subjectId}' was not found in this database. Download a new template and select the subject again.");
                 throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' was not found in any department. Add the subject or select it from a newly downloaded template.");
             }
-            // Blank is a valid section when it identifies one sectionless subject.
-            $matches = $subjectSection === '' && $subjects->count() === 1
-                ? $subjects
-                : $subjects->filter(fn ($candidate) => strcasecmp(trim((string) $candidate->SubjectSectionName), $subjectSection) === 0);
-            if ($matches->isEmpty() && $subjectSection === '') throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has multiple sections. Select the appropriate Subject Section.");
+            // A blank section imposes no section filter; an ambiguous code must
+            // still be disambiguated by a section or an explicit subject ID.
+            $matches = $subjectId !== '' || $subjectSection === '' ? $subjects : $subjects->filter(fn ($candidate) => strcasecmp(trim((string) $candidate->SubjectSectionName), $subjectSection) === 0);
+            if ($subjectId === '' && $subjectSection === '' && $matches->count() > 1) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' matches multiple subjects. Provide the appropriate Subject Section or Subject ID.");
             if ($matches->isEmpty()) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no section named '{$subjectSection}'.");
             if ($matches->count() > 1) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' and section '{$subjectSection}' match multiple subjects. Resolve the duplicate subject records before importing.");
             $subject = $matches->first();
