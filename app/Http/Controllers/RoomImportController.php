@@ -59,23 +59,32 @@ class RoomImportController extends Controller
             $file = $request->file('room_file'); $extension = strtolower($file->getClientOriginalExtension());
             $rows = $reader->readRows($file->getPathname(), $extension, true);
             if ($extension === 'csv' && $rows) $rows = array_combine(range(1, count($rows)), $rows);
-            [$rooms, $skipped] = $this->resolveRows($rows);
-            DB::transaction(function () use ($rooms) {
+            [$added, $updated] = DB::transaction(function () use ($rows) {
+                DB::table('tblRosterLocation')->orderBy('RosterLocationID')->lockForUpdate()->get();
+                DB::table('tblDevice')->orderBy('DeviceID')->lockForUpdate()->get();
+                [$rooms] = $this->resolveRows($rows);
+                $added = 0; $updated = 0;
                 foreach ($rooms as $room) {
                     $line = $room['_line']; unset($room['_line']);
                     try {
-                        $deviceId = null;
-                        if ($room['device_name'] !== '') $deviceId = DB::table('tblDevice')->insertGetId(['DeviceName' => $room['device_name'], 'IPAddress' => $room['ip'], 'SerialNo' => $room['serial'] ?: null, 'Status' => $room['device_status'], 'RoomID' => null, 'created_at' => now(), 'updated_at' => now()]);
-                        DB::table('tblRosterLocation')->insert(['LocationName' => $room['name'], 'LocationType' => $room['type'] ?: null, 'Description' => $room['description'] ?: null, 'Status' => $room['status'], 'DeviceID' => $deviceId, 'created_at' => now(), 'updated_at' => now()]);
+                        $deviceId = $room['_device_id']; $roomId = $room['_room_id'];
+                        if ($room['device_name'] !== '') {
+                            $deviceData = ['DeviceName' => $room['device_name'], 'IPAddress' => $room['ip'], 'SerialNo' => $room['serial'] ?: null, 'Status' => $room['device_status'], 'updated_at' => now()];
+                            if ($deviceId !== null) DB::table('tblDevice')->where('DeviceID', $deviceId)->update($deviceData);
+                            else $deviceId = DB::table('tblDevice')->insertGetId($deviceData + ['RoomID' => null, 'created_at' => now()]);
+                        }
+                        $data = ['LocationName' => $room['name'], 'LocationType' => $room['type'] ?: null, 'Description' => $room['description'] ?: null, 'Status' => $room['status'], 'DeviceID' => $deviceId, 'updated_at' => now()];
+                        if ($roomId !== null) { DB::table('tblRosterLocation')->where('RosterLocationID', $roomId)->update($data); $updated++; }
+                        else { DB::table('tblRosterLocation')->insert($data + ['created_at' => now()]); $added++; }
                     } catch (QueryException $exception) {
                         report($exception);
                         throw new \RuntimeException("Row {$line}: the database could not save this room or device. Check its name and serial number or contact the administrator.", 0, $exception);
                     }
                 }
+                return [$added, $updated];
             });
         } catch (\RuntimeException $exception) { return back()->withErrors(['room_file' => $exception->getMessage()]); }
-        $message = count($rooms).' room(s) imported; '.count($skipped).' duplicate IP row(s) skipped.';
-        if ($skipped) $message .= ' Skipped row(s): '.implode(', ', array_slice($skipped, 0, 30)).(count($skipped) > 30 ? ', …' : '').'.';
+        $message = $added.' room(s) added; '.$updated.' updated.';
         return redirect()->route('roster.locations.index')->with('success', $message);
     }
 
@@ -85,10 +94,14 @@ class RoomImportController extends Controller
         if (isset($headers[0])) $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $headers[0]);
         $headers = array_map(fn ($value) => mb_strtolower(trim(str_replace('*', '', (string) $value))), $headers);
         if (!in_array('room name', $headers, true) || count(array_unique($headers)) !== count($headers)) throw new \RuntimeException('Use the downloaded template with a Room Name column and no duplicate column names.');
-        $ips = []; foreach (DB::table('tblDevice')->whereNotNull('IPAddress')->pluck('IPAddress') as $ip) { $key = $this->ipKey(trim($ip)); if ($key !== null) $ips[$key] = true; }
-        $names = []; foreach (DB::table('tblRosterLocation')->pluck('LocationName') as $name) $names[mb_strtolower(trim($name))] = true;
-        $serials = []; foreach (DB::table('tblDevice')->whereNotNull('SerialNo')->pluck('SerialNo') as $serial) $serials[mb_strtolower(trim($serial))] = true;
-        $result = []; $skipped = []; $count = 0;
+        $allRooms = DB::table('tblRosterLocation')->get(['RosterLocationID', 'LocationName', 'DeviceID']);
+        $allDevices = DB::table('tblDevice')->get(['DeviceID', 'IPAddress', 'SerialNo']);
+        $names = $allRooms->groupBy(fn ($r) => mb_strtolower(trim($r->LocationName)));
+        $roomsByDevice = $allRooms->filter(fn ($r) => $r->DeviceID !== null)->groupBy('DeviceID');
+        $ips = $allDevices->filter(fn ($d) => filled($d->IPAddress) && $this->ipKey(trim($d->IPAddress)) !== null)->groupBy(fn ($d) => $this->ipKey(trim($d->IPAddress)));
+        $serials = $allDevices->filter(fn ($d) => filled($d->SerialNo))->groupBy(fn ($d) => mb_strtolower(trim($d->SerialNo)));
+        $seenNames = []; $seenIps = []; $seenSerials = []; $seenRooms = []; $seenDevices = [];
+        $result = []; $count = 0;
         foreach ($rows as $line => $row) {
             if ($line === 1 || !array_filter($row, fn ($v) => trim((string) ($v ?? '')) !== '')) continue;
             if (++$count > 5000) throw new \RuntimeException('A file may contain at most 5,000 data rows.');
@@ -99,17 +112,30 @@ class RoomImportController extends Controller
             if (mb_strlen($name) > 120 || mb_strlen($type) > 50 || mb_strlen($description) > 255 || mb_strlen($device) > 100 || mb_strlen($serial) > 100) throw new \RuntimeException("Row {$line}: a field exceeds its maximum length.");
             $ipKey = $ip === '' ? null : $this->ipKey($ip);
             if ($ip !== '' && $ipKey === null) throw new \RuntimeException("Row {$line}: IP Address is invalid.");
-            if ($ipKey !== null && isset($ips[$ipKey])) { $skipped[] = $line; continue; }
             if (($device !== '' || $ip !== '' || $serial !== '') && ($device === '' || $ip === '')) throw new \RuntimeException("Row {$line}: Device Name and IP Address are required when adding a ZKT device.");
             $roomStatus = $this->status($data['room status'] ?? '', $line, 'Room Status');
             $deviceStatus = $this->status($data['device status'] ?? '', $line, 'Device Status');
-            $nameKey = mb_strtolower($name); if (isset($names[$nameKey])) throw new \RuntimeException("Row {$line}: Room Name '{$name}' already exists or is repeated in the file.");
-            $serialKey = mb_strtolower($serial); if ($serial !== '' && isset($serials[$serialKey])) throw new \RuntimeException("Row {$line}: Terminal Serial Number '{$serial}' already exists or is repeated in the file.");
-            $names[$nameKey] = true; if ($serial !== '') $serials[$serialKey] = true; if ($ipKey !== null) $ips[$ipKey] = true;
-            $result[] = ['_line' => $line, 'name' => $name, 'type' => $type, 'description' => $description, 'status' => $roomStatus, 'device_name' => $device, 'ip' => $ip, 'serial' => $serial, 'device_status' => $deviceStatus];
+            $nameKey = mb_strtolower($name); $serialKey = mb_strtolower($serial);
+            if (isset($seenNames[$nameKey]) || ($ipKey !== null && isset($seenIps[$ipKey])) || ($serial !== '' && isset($seenSerials[$serialKey]))) throw new \RuntimeException("Row {$line}: Room Name, IP address or serial number is repeated in the file. No rooms were imported.");
+            $nameMatches = $names->get($nameKey, collect()); $ipMatches = $ipKey === null ? collect() : $ips->get($ipKey, collect());
+            if ($nameMatches->count() > 1 || $ipMatches->count() > 1) throw new \RuntimeException("Row {$line}: Room Name or IP address matches multiple existing records. Resolve the duplicates before importing.");
+            $nameRoom = $nameMatches->first(); $ipDevice = $ipMatches->first();
+            $ipRooms = $ipDevice ? $roomsByDevice->get($ipDevice->DeviceID, collect()) : collect();
+            if ($ipRooms->count() > 1) throw new \RuntimeException("Row {$line}: this IP address is shared by multiple rooms; update it manually.");
+            $ipRoom = $ipRooms->first();
+            if ($nameRoom && $ipRoom && (int) $nameRoom->RosterLocationID !== (int) $ipRoom->RosterLocationID) throw new \RuntimeException("Row {$line}: Room Name and IP address belong to different rooms. No rooms were imported.");
+            $targetRoom = $nameRoom ?? $ipRoom;
+            if ($targetRoom && $ipDevice && $targetRoom->DeviceID !== null && (int) $targetRoom->DeviceID !== (int) $ipDevice->DeviceID) throw new \RuntimeException("Row {$line}: the room and IP belong to different devices. Update the device mapping manually.");
+            $deviceId = $ipDevice?->DeviceID ?? $targetRoom?->DeviceID;
+            if ($device !== '' && $deviceId !== null && $roomsByDevice->get($deviceId, collect())->count() > 1) throw new \RuntimeException("Row {$line}: this device is shared by multiple rooms; update it manually.");
+            if ($serial !== '' && $serials->get($serialKey, collect())->contains(fn ($d) => (int) $d->DeviceID !== (int) $deviceId)) throw new \RuntimeException("Row {$line}: Terminal Serial Number '{$serial}' belongs to another device.");
+            $roomId = $targetRoom?->RosterLocationID;
+            if (($roomId !== null && isset($seenRooms[$roomId])) || ($deviceId !== null && isset($seenDevices[$deviceId]))) throw new \RuntimeException("Row {$line}: an earlier row already updates this room or device. No rooms were imported.");
+            $seenNames[$nameKey] = true; if ($ipKey !== null) $seenIps[$ipKey] = true; if ($serial !== '') $seenSerials[$serialKey] = true; if ($roomId !== null) $seenRooms[$roomId] = true; if ($deviceId !== null) $seenDevices[$deviceId] = true;
+            $result[] = ['_line' => $line, '_room_id' => $roomId, '_device_id' => $deviceId, 'name' => $name, 'type' => $type, 'description' => $description, 'status' => $roomStatus, 'device_name' => $device, 'ip' => $ip, 'serial' => $serial, 'device_status' => $deviceStatus];
         }
         if (!$count) throw new \RuntimeException('No room data rows were found.');
-        return [$result, $skipped];
+        return [$result, []];
     }
 
     private function ipKey(string $ip): ?string { $packed = @inet_pton($ip); return $packed === false ? null : bin2hex($packed); }
