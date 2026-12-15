@@ -3,30 +3,41 @@
 <head>
     <meta charset="utf-8">
     <style>
-        body { font-family: DejaVu Sans, sans-serif; color: #172033; font-size: 8px; }
+        @page { margin: 28px 30px; }
+        body { font-family: DejaVu Sans, sans-serif; color: #172033; font-size: 9px; }
         h1 { font-size: 16px; margin: 0 0 4px; }
         p { color: #475569; margin: 0 0 12px; }
         table { border-collapse: collapse; width: 100%; table-layout: fixed; }
         th, td { border: 1px solid #64748b; padding: 5px; vertical-align: top; }
         th { background: #173b63; color: #fff; text-align: left; }
-        .time { width: 15%; background: #f1f5f9; font-weight: bold; }
+        th.time { width: 18%; background: #173b63; color: #fff; }
+        td.time { background: #f1f5f9; font-weight: bold; }
+        thead { display: table-header-group; }
+        tr { page-break-inside: avoid; }
+        .room-group + .room-group { page-break-before: always; }
+        .group-label { font-size: 9px; color: #475569; margin: 0 0 8px; }
         .empty { background: #e2e8f0; color: #475569; text-align: center; vertical-align: middle; }
         .present { background: #dbeafe; } .proxy { background: #fef3c7; } .absent { background: #fee2e2; }
         .small { font-size: 7px; } .status { font-weight: bold; margin-top: 5px; }
     </style>
 </head>
 <body>
-@include('partials.report-header')
-
+@php($roomGroups = $selectedLocations->chunk(3))
+@foreach($roomGroups as $roomGroup)
+<div class="room-group">
+    @include('partials.report-header')
     <h1>{{ $title }}</h1>
     <p>{{ $subtitle }}</p>
+    @if($roomGroups->count() > 1)<p class="group-label">Room group {{ $loop->iteration }} of {{ $roomGroups->count() }}</p>@endif
+    @php($groupIds = $roomGroup->pluck('RosterLocationID')->all())
+    @php($groupSlots = $matrix->filter(fn ($slot) => count(array_intersect($groupIds, array_keys($slot['rooms']))) > 0))
     <table>
-        <thead><tr><th class="time">Date &amp; time slot</th>@foreach($selectedLocations as $location)<th>{{ $location->LocationName }}</th>@endforeach</tr></thead>
+        <thead><tr><th class="time">Date &amp; time slot</th>@foreach($roomGroup as $location)<th>{{ $location->LocationName }}</th>@endforeach</tr></thead>
         <tbody>
-            @forelse($matrix as $slot)
+            @forelse($groupSlots as $slot)
                 <tr>
                     <td class="time">{{ \Carbon\Carbon::parse($slot['Date'])->format('d M Y') }}<br>{{ $slot['Start'] }} - {{ $slot['End'] }}</td>
-                    @foreach($selectedLocations as $location)
+                    @foreach($roomGroup as $location)
                         @php($row = $slot['rooms'][$location->RosterLocationID] ?? null)
                         @if(!$row)
                             <td class="empty">Not scheduled</td>
@@ -45,12 +56,14 @@
                     @endforeach
                 </tr>
             @empty
-                <tr><td colspan="{{ $selectedLocations->count() + 1 }}">No classes or duties scheduled.</td></tr>
+                <tr><td colspan="{{ $roomGroup->count() + 1 }}">No classes or duties scheduled for these rooms.</td></tr>
             @endforelse
         </tbody>
     </table>
     <p class="small" style="margin-top:14px">Generated: {{ now()->format('d M Y h:i A') }}</p>
 
 @include('partials.report-footer')
+</div>
+@endforeach
 </body>
 </html>

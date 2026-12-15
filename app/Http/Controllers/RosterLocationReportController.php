@@ -45,9 +45,9 @@ class RosterLocationReportController extends RosterReportController
         $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterLocationID', $locationIds->all()));
         $matrix = $this->scheduleMatrix($rows);
         $title = 'Room-wise Attendance Report';
-        $subtitle = $selectedLocations->pluck('LocationName')->join(', ').' - '.\Carbon\Carbon::parse($fromDate)->format('d M Y').' to '.\Carbon\Carbon::parse($toDate)->format('d M Y');
+        $subtitle = \Carbon\Carbon::parse($fromDate)->format('d M Y').' to '.\Carbon\Carbon::parse($toDate)->format('d M Y');
         return Pdf::loadView('roster.reports.room-matrix-pdf', compact('matrix', 'selectedLocations', 'title', 'subtitle'))
-            ->setPaper('a4', 'portrait')
+            ->setPaper('a4', 'landscape')
             ->stream("room-attendance-{$fromDate}-to-{$toDate}.pdf");
     }
     private function scheduleMatrix($rows)
