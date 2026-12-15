@@ -30,10 +30,10 @@
                 <label class="text-xs font-semibold">Room No.</label>
                 <select required id="room-selector" name="RosterLocationIDs[]" multiple class="mt-1 w-full rounded border p-2">
                     @foreach($locations as $item)
-                        <option value="{{ $item->RosterLocationID }}" {{ $locationIds->contains((int) $item->RosterLocationID) ? 'selected' : '' }}>{{ $item->LocationName }}</option>
+                        <option value="{{ $item->RosterLocationID }}" {{ $locationIds->contains((int) $item->RosterLocationID) ? 'selected' : '' }}>{{ $item->LocationName }}{{ $item->Status ? '' : ' (Inactive)' }}</option>
                     @endforeach
                 </select>
-                <p class="mt-1 text-xs text-slate-500">Search and select one or more rooms.</p>
+                <p class="mt-1 text-xs text-slate-500">Search and select one or more rooms. Inactive rooms are included for historical reports.</p>
             </div>
             <div class="self-end">
                 <button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">View room report</button>

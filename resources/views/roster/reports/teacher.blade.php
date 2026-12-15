@@ -30,10 +30,10 @@
                 <label class="text-xs font-semibold">Faculties</label>
                 <select required id="teacher-selector" name="RosterPersonIDs[]" multiple class="mt-1 w-full rounded border p-2">
                     @foreach($people as $item)
-                        <option value="{{ $item->RosterPersonID }}" {{ $personIds->contains((int) $item->RosterPersonID) ? 'selected' : '' }}>{{ $item->PersonName }} — {{ $item->RoleName }}</option>
+                        <option value="{{ $item->RosterPersonID }}" {{ $personIds->contains((int) $item->RosterPersonID) ? 'selected' : '' }}>{{ $item->PersonName }}{{ $item->EmployeeCode ? ' — '.$item->EmployeeCode : '' }}{{ $item->RoleName ? ' · '.$item->RoleName : '' }}{{ $item->Status ? '' : ' (Inactive)' }}</option>
                     @endforeach
                 </select>
-                <p class="mt-1 text-xs text-slate-500">Search and select one or more faculties.</p>
+                <p class="mt-1 text-xs text-slate-500">Search by name or faculty ID. Inactive faculties are included for historical reports.</p>
             </div>
             <div class="self-end">
                 <button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">View faculty report</button>
@@ -108,7 +108,7 @@
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script>
         $(function () {
-            $('#teacher-selector').select2({ placeholder: 'Select faculties', width: '100%', closeOnSelect: false });
+            $('#teacher-selector').select2({ placeholder: 'Search faculty name or ID', width: '100%', closeOnSelect: false });
             $('#teacher-pdf-preview-button').on('click', function () {
                 const form = $(this).closest('form')[0];
                 const query = new URLSearchParams(new FormData(form)).toString();

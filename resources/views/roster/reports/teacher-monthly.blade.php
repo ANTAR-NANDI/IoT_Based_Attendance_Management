@@ -1,5 +1,10 @@
 @extends('layouts.master')
 
+@push('styles')
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
+<style>.select2-container{width:100%!important}.select2-selection--single{min-height:42px!important;padding:6px!important;border-color:#cbd5e1!important}</style>
+@endpush
+
 @section('content')
 <div class="space-y-6">
     <div>
@@ -15,7 +20,7 @@
             </div>
             <div>
                 <label class="text-xs font-semibold">Faculty</label>
-                <select name="RosterPersonID" class="mt-1 w-full rounded border p-2">
+                <select id="monthly-faculty-filter" name="RosterPersonID" class="mt-1 w-full rounded border p-2">
                     <option value="">All faculties</option>
                     @foreach($teachers as $teacher)
                         <option value="{{ $teacher->RosterPersonID }}" @selected((string) request('RosterPersonID') === (string) $teacher->RosterPersonID)>{{ $teacher->PersonName }}</option>
@@ -50,3 +55,9 @@
     </div>
 </div>
 @endsection
+
+@push('scripts')
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script>$(function () { $('#monthly-faculty-filter').select2({ width: '100%', placeholder: 'Search faculty' }); });</script>
+@endpush

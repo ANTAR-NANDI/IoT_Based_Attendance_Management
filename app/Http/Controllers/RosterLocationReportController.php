@@ -19,7 +19,7 @@ class RosterLocationReportController extends RosterReportController
         ]);
         $fromDate = $request->input('from_date', now()->toDateString());
         $toDate = $request->input('to_date', $fromDate);
-        $locations = DB::table('tblRosterLocation')->where('Status', 1)->orderBy('LocationName')->get();
+        $locations = DB::table('tblRosterLocation')->orderBy('LocationName')->orderBy('RosterLocationID')->get();
         $locationIds = collect($request->input('RosterLocationIDs', []))->map(fn ($id) => (int) $id)->unique()->values();
         $selectedLocations = $locations->whereIn('RosterLocationID', $locationIds->all())->values();
         $rows = $locationIds->isNotEmpty()

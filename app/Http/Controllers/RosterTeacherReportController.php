@@ -18,7 +18,9 @@ class RosterTeacherReportController extends RosterReportController
         ]);
         $fromDate = $request->input('from_date', now()->toDateString());
         $toDate = $request->input('to_date', $fromDate);
-        $people = DB::table('tblRosterPerson')->where('Status', 1)->orderBy('PersonName')->get();
+        $people = DB::table('tblRosterPerson')->where(function ($query) {
+            $query->where('CampusRole', '!=', 'Student')->orWhereNull('CampusRole');
+        })->orderBy('PersonName')->orderBy('RosterPersonID')->get();
         $personIds = collect($request->input('RosterPersonIDs', []))->map(fn ($id) => (int) $id)->unique()->values();
         $selectedPeople = $people->whereIn('RosterPersonID', $personIds->all())->values();
         $rows = $personIds->isNotEmpty()
