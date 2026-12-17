@@ -15,6 +15,7 @@ class RosterAssignmentController extends Controller
         $request->validate([
             'month' => ['nullable', 'date_format:Y-m'],
             'department_id' => ['nullable', 'integer', 'exists:tblDepartment,DepartmentID'],
+            'faculty_id' => ['nullable', 'integer', 'exists:tblRosterPerson,RosterPersonID'],
             'level' => ['nullable', 'string', 'max:100', 'required_with:term'],
             'term' => ['nullable', 'string', 'max:100'],
         ]);
@@ -27,9 +28,13 @@ class RosterAssignmentController extends Controller
                 return ['department' => (string) $row->DepartmentID, 'level' => $level ? substr($level, 6) : null, 'term' => $term ? substr($term, 5) : null];
             })->filter(fn ($item) => filled($item['level']))->unique(fn ($item) => json_encode($item))->values();
         $departments = DB::table('tblDepartment')->orderBy('DepartmentName')->get(['DepartmentID', 'DepartmentName']);
+        $faculties = DB::table('tblRosterPerson')->where(function ($query) {
+            $query->where('CampusRole', '!=', 'Student')->orWhereNull('CampusRole');
+        })->orderBy('PersonName')->orderBy('RosterPersonID')->get(['RosterPersonID', 'PersonName', 'EmployeeCode', 'Status']);
         $query = $this->baseQuery()
             ->whereBetween('ra.RosterDate', [Carbon::parse($month.'-01')->startOfMonth()->toDateString(), Carbon::parse($month.'-01')->endOfMonth()->toDateString()]);
         if ($request->filled('department_id')) $query->where('ra.DepartmentID', $request->department_id);
+        if ($request->filled('faculty_id')) $query->where('ra.RosterPersonID', $request->faculty_id);
         if ($request->filled('level')) {
             if (!$request->filled('department_id')) throw \Illuminate\Validation\ValidationException::withMessages(['department_id' => 'Select a department before selecting a level.']);
             $query->whereRaw("LOCATE(?, CONCAT(' | ', COALESCE(ra.Remarks, ''), ' | ')) > 0", [' | Level '.$request->level.' | ']);
@@ -39,7 +44,7 @@ class RosterAssignmentController extends Controller
             ->orderBy('ra.RosterDate')->orderBy('ra.StartTime')
             ->paginate(50)
             ->withQueryString();
-        return view('roster.assignments.index', compact('assignments', 'month', 'departments', 'academicOptions'));
+        return view('roster.assignments.index', compact('assignments', 'month', 'departments', 'academicOptions', 'faculties'));
     }
 
     public function create()
