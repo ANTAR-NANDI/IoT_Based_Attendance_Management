@@ -36,6 +36,7 @@ class RosterPersonController extends Controller
         $data = $this->validated($request);
         DB::transaction(function () use ($data, $request) {
             $personId = DB::table('tblRosterPerson')->insertGetId($data + ['created_at' => now(), 'updated_at' => now()]);
+            \App\Support\ZktHistoryRequest::enqueue($personId, $data['ZKUserID'] ?? null);
             $this->saveEmployeeAccount($request, $personId);
             if ($request->filled('AccountEmail') && !empty($data['access_role_id'])) {
                 abort_unless($request->user()->hasPermission('permissions.manage'), 403);
@@ -59,6 +60,7 @@ class RosterPersonController extends Controller
         $hadAccount = User::where('RosterPersonID', $id)->exists();
         DB::transaction(function () use ($data, $request, $id, $person, $hadAccount) {
             DB::table('tblRosterPerson')->where('RosterPersonID', $id)->update($data + ['updated_at' => now()]);
+            if (($data['ZKUserID'] ?? null) !== $person->ZKUserID) \App\Support\ZktHistoryRequest::enqueue($id, $data['ZKUserID'] ?? null);
             $this->saveEmployeeAccount($request, $id);
             if (array_key_exists('access_role_id', $data) || (!$hadAccount && $request->filled('AccountEmail') && $person->access_role_id)) {
                 $account = User::where('RosterPersonID', $id)->first();

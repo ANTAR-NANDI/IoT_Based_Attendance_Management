@@ -54,6 +54,7 @@ class FacultyImportController extends Controller
                 $email = $faculty['AccountEmail'];
                 $personId = $faculty['_person_id'];
                 $accountId = $faculty['_account_id'];
+                $previousZktId = $personId !== null ? DB::table('tblRosterPerson')->where('RosterPersonID', $personId)->value('ZKUserID') : null;
                 unset($faculty['AccountEmail'], $faculty['_row_number'], $faculty['_person_id'], $faculty['_account_id']);
                 try {
                 if ($personId !== null) {
@@ -65,9 +66,12 @@ class FacultyImportController extends Controller
                     $personId = DB::table('tblRosterPerson')->insertGetId($faculty + ['created_at' => now(), 'updated_at' => now()]);
                     $added++;
                 }
+                if ($previousZktId === null || DailyPunches::biometricKey($previousZktId) !== DailyPunches::biometricKey($faculty['ZKUserID'] ?? null)) \App\Support\ZktHistoryRequest::enqueue((int) $personId, $faculty['ZKUserID'] ?? null);
                 if ($accountId !== null) {
-                    DB::table('users')->where('id', $accountId)->update(['name' => $faculty['PersonName'], 'email' => $email, 'updated_at' => now()]);
-                } else DB::table('users')->insert([
+                    $accountValues = ['name' => $faculty['PersonName'], 'updated_at' => now()];
+                    if ($email !== '') $accountValues['email'] = $email;
+                    DB::table('users')->where('id', $accountId)->update($accountValues);
+                } elseif ($email !== '') DB::table('users')->insert([
                     'name' => $faculty['PersonName'],
                     'email' => $email,
                     'password' => Hash::make('123456'),
@@ -94,7 +98,7 @@ class FacultyImportController extends Controller
     {
         if (!$rows) throw new \RuntimeException('The uploaded file has no rows.');
         $headers = array_map(fn ($value) => strtolower(trim(str_replace('*', '', (string) $value))), $rows[0] ?? []);
-        $required = ['faculty name', 'faculty code', 'email', 'department', 'designation'];
+        $required = ['faculty name', 'faculty code', 'department', 'designation'];
         $missingHeaders = array_diff($required, $headers);
         if ($missingHeaders) {
             throw new \RuntimeException('Missing required column(s): '.implode(', ', array_map('ucwords', $missingHeaders)).'. Use the downloaded template.');
@@ -126,12 +130,12 @@ class FacultyImportController extends Controller
             $workMode = trim((string) ($data['schedule mode'] ?? '')) ?: 'Normal';
             $status = strtolower(trim((string) ($data['status'] ?? ''))) ?: 'active';
 
-            $requiredValues = ['Faculty Name' => $name, 'Faculty Code (Teacher ID)' => $employeeCode, 'Email' => $email, 'Department' => $departmentName, 'Designation' => $designationName];
+            $requiredValues = ['Faculty Name' => $name, 'Faculty Code (Teacher ID)' => $employeeCode, 'Department' => $departmentName, 'Designation' => $designationName];
             $missingValues = array_keys(array_filter($requiredValues, fn ($value) => $value === ''));
             if ($missingValues) {
                 throw new \RuntimeException("Row {$line}: ".implode(', ', $missingValues).' '.(count($missingValues) === 1 ? 'is' : 'are').' required.');
             }
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) throw new \RuntimeException("Row {$line}: Email '{$email}' is invalid.");
+            if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) throw new \RuntimeException("Row {$line}: Email '{$email}' is invalid.");
             foreach (['Faculty Name' => [$name, 150], 'Email' => [$email, 255], 'Faculty Code (Teacher ID)' => [$employeeCode, 50], 'Short Name' => [$shortName, 30], 'ZKT User ID' => [$zktUserId, 50]] as $label => [$value, $limit]) {
                 if (mb_strlen($value) > $limit) throw new \RuntimeException("Row {$line}: {$label} must not exceed {$limit} characters.");
             }
@@ -160,8 +164,10 @@ class FacultyImportController extends Controller
                 if (isset($zktSeen[$numericKey]) || $peopleByZkt->get($numericKey, collect())->contains(fn ($owner) => (int) $owner->RosterPersonID !== (int) $personId)) throw new \RuntimeException("Row {$line}: ZKT User ID '{$zktUserId}' is already assigned to another person or duplicated in this file.");
                 $zktSeen[$numericKey] = true;
             }
-            if (isset($emailSeen[$email]) || $accountsByEmail->get($email, collect())->contains(fn ($owner) => (int) $owner->id !== (int) ($account?->id ?? 0))) throw new \RuntimeException("Row {$line}: Email '{$email}' already has another account or is duplicated in this file.");
-            $emailSeen[$email] = true;
+            if ($email !== '') {
+                if (isset($emailSeen[$email]) || $accountsByEmail->get($email, collect())->contains(fn ($owner) => (int) $owner->id !== (int) ($account?->id ?? 0))) throw new \RuntimeException("Row {$line}: Email '{$email}' already has another account or is duplicated in this file.");
+                $emailSeen[$email] = true;
+            }
 
             $result[] = [
                 '_row_number' => $line,
@@ -224,7 +230,7 @@ class FacultyImportController extends Controller
 
     private function importWorksheetXml(int $departmentLastRow, int $designationLastRow): string
     {
-        $headers = ['Faculty Name *', 'Faculty Code *', 'Short Name', 'Email *', 'ZKT User ID', 'Department *', 'Department ID', 'Designation *', 'Designation ID', 'Schedule Mode', 'Status'];
+        $headers = ['Faculty Name *', 'Faculty Code *', 'Short Name', 'Email', 'ZKT User ID', 'Department *', 'Department ID', 'Designation *', 'Designation ID', 'Schedule Mode', 'Status'];
         $rows = [$this->xlsxRow(1, $headers, 1)];
         for ($row = 2; $row <= 501; $row++) {
             $formulaDepartment = 'IFERROR(INDEX(Departments!$A$2:$A$'.$departmentLastRow.',MATCH(F'.$row.',Departments!$B$2:$B$'.$departmentLastRow.',0)),"")';

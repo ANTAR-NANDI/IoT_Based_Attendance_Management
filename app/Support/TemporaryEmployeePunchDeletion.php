@@ -26,22 +26,10 @@ class TemporaryEmployeePunchDeletion
                 throw new \RuntimeException('This ZKT ID is shared by another person. Resolve the duplicate before deleting any attendance.');
             }
         }
-        $sourceIds = [];
-        if (Schema::hasTable('iclock_transaction')) {
-            if (!Schema::hasColumn('iclock_transaction', 'emp_code') || !Schema::hasColumn('iclock_transaction', 'id')) {
-                throw new \RuntimeException('The ZKT transaction table is missing the id or emp_code column. No records were deleted.');
-            }
-            $driver = DB::connection()->getDriverName();
-            $normalization = $driver === 'sqlite' ? "COALESCE(NULLIF(LTRIM(TRIM(emp_code), '0'), ''), '0') = ?" : "COALESCE(NULLIF(TRIM(LEADING '0' FROM TRIM(emp_code)), ''), '0') = ?";
-            $sourceIds = DB::table('iclock_transaction')->whereRaw($normalization, [$key])->lockForUpdate()->pluck('id')->all();
-        }
         $attendanceCount = DB::table('tblAttendanceLog')->where('EmployeeID', $key)->count();
-        if (($sourceIds || $attendanceCount) && !$confirmed) throw new \RuntimeException('Confirm permanent deletion of the employee and both sets of biometric punches before continuing.');
-        if ($sourceIds) $this->requireUnreferenced($sourceIds);
+        if ($attendanceCount && !$confirmed) throw new \RuntimeException('Confirm permanent deletion of the employee and local attendance punches before continuing.');
         $deletedAttendance = DB::table('tblAttendanceLog')->where('EmployeeID', $key)->delete();
-        $deletedSource = 0;
-        foreach (array_chunk($sourceIds, 500) as $ids) $deletedSource += DB::table('iclock_transaction')->whereIn('id', $ids)->delete();
-        return ['attendance_punches_deleted' => $deletedAttendance, 'zkt_punches_deleted' => $deletedSource];
+        return ['attendance_punches_deleted' => $deletedAttendance, 'zkt_punches_deleted' => 0];
     }
 
     private function requireTransactionalTables(): void
@@ -49,7 +37,7 @@ class TemporaryEmployeePunchDeletion
         $driver = DB::connection()->getDriverName();
         if ($driver === 'sqlite') return;
         if ($driver !== 'mysql' && $driver !== 'mariadb') throw new \RuntimeException('Temporary punch deletion is not supported for this database.');
-        $tables = ['iclock_transaction', 'tblAttendanceLog', 'tblRosterPerson', 'tblRosterAssignment', 'tblCampusAttendanceApproval', 'tblTeacherAttendanceCorrection', 'tblTeacher', 'tblRoutine', 'users'];
+        $tables = ['tblAttendanceLog', 'tblRosterPerson', 'tblRosterAssignment', 'tblCampusAttendanceApproval', 'tblTeacherAttendanceCorrection', 'tblTeacher', 'tblRoutine', 'users'];
         $tables = array_values(array_filter($tables, fn ($table) => Schema::hasTable($table)));
         $required = ['tblattendancelog', 'tblrosterperson', 'tblrosterassignment', 'users'];
         if (array_diff($required, array_map('strtolower', $tables))) throw new \RuntimeException('A required database table is missing. No records were deleted.');

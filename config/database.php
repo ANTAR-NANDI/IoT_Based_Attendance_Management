@@ -17,6 +17,7 @@ return [
     */
 
     'default' => env('DB_CONNECTION', 'sqlite'),
+    'zkt_source_connection' => env('ZKT_DB_CONNECTION'),
 
     /*
     |--------------------------------------------------------------------------
@@ -30,6 +31,18 @@ return [
     */
 
     'connections' => [
+
+        'zkt_source' => [
+            'driver' => 'mysql',
+            'host' => env('ZKT_DB_HOST', '127.0.0.1'),
+            'port' => env('ZKT_DB_PORT', '3306'),
+            'database' => env('ZKT_DB_DATABASE', 'zkt_attendance'),
+            'username' => env('ZKT_DB_USERNAME'),
+            'password' => env('ZKT_DB_PASSWORD'),
+            'unix_socket' => env('ZKT_DB_SOCKET', ''),
+            'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '', 'prefix_indexes' => true, 'strict' => true,
+        ],
 
         'sqlite' => [
             'driver' => 'sqlite',
