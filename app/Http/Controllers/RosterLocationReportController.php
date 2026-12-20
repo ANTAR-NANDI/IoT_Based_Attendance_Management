@@ -64,7 +64,7 @@ class RosterLocationReportController extends RosterReportController
                     'rooms' => [],
                 ];
             }
-            $slots[$key]['rooms'][$row['RosterLocationID']] = $row;
+            $slots[$key]['rooms'][$row['RosterLocationID']][] = $row;
         }
 
         uasort($slots, fn ($left, $right) => strcmp($left['Date'].' '.$left['StartRaw'], $right['Date'].' '.$right['StartRaw']));

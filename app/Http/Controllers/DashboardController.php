@@ -66,7 +66,7 @@ class DashboardController extends RosterReportController
         // expired and neither the assigned faculty member nor a planned proxy
         // has a valid attendance entry. Upcoming and running classes stay out
         // of this operational exception list.
-        $classesToday = $todayRows->whereIn('AssignmentType', ['Class Duty', 'Makeup Class', 'Rescheduled Class'])->unique('RosterAssignmentID');
+        $classesToday = \App\Support\SharedClassMonitor::classes($todayRows);
         $classesNotTakenToday = $classesToday
             ->whereIn('Status', ['Absent', 'Late - Absent'])
             ->values();

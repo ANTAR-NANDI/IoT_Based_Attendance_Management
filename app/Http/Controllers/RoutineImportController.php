@@ -348,7 +348,7 @@ class RoutineImportController extends Controller
         }
 
         return redirect()->route($request->user()->hasPermission('routine.view') ? 'roster.assignments.index' : 'roster.assignments.import.create', $request->user()->hasPermission('routine.view') ? ['month' => Carbon::parse($input['StartDate'])->format('Y-m')] : [])
-            ->with('success', count($routines).' routine row(s) imported'.($batch ? ' for '.$batch->BatchName : '').'.');
+            ->with('success', count($routines).' teacher assignment(s) imported'.($batch ? ' for '.$batch->BatchName : '').'.');
     }
 
     private function resolveRows(array $rows, int $departmentId, ?int $batchId, string $startDate, string $endDate): array
@@ -414,7 +414,11 @@ class RoutineImportController extends Controller
             if ($matches->isEmpty()) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' has no section named '{$subjectSection}'.");
             if ($matches->count() > 1) throw new \RuntimeException("Row {$line}: subject code '{$subjectCode}' and section '{$subjectSection}' match multiple subjects. Resolve the duplicate subject records before importing.");
             $subject = $matches->first();
-            $teachers = DB::table('tblRosterPerson')->where('Status', 1)->where('EmployeeCode', $teacherCode)->get();
+            $teacherCodes = array_values(array_filter(array_map('trim', preg_split('/[\r\n,;]+/u', $teacherCode)), fn ($code) => $code !== ''));
+            if (!$teacherCodes) throw new \RuntimeException("Row {$line}: at least one Teacher Code is required.");
+            if (count(array_unique(array_map('mb_strtolower', $teacherCodes))) !== count($teacherCodes)) throw new \RuntimeException("Row {$line}: a Teacher Code is repeated in this row.");
+            $teacherNames = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($data['teacher name'] ?? ''))), fn ($name) => $name !== ''));
+            if (count($teacherNames) > 1 && count($teacherNames) !== count($teacherCodes)) throw new \RuntimeException("Row {$line}: enter one Teacher Code for each teacher name, separated by a new line or comma.");
             $roomQuery = DB::table('tblRosterLocation as l')
                 ->leftJoin('tblDevice as d', function ($join) {
                     $join->on('l.DeviceID', '=', 'd.DeviceID')->where('d.Status', 1);
@@ -437,16 +441,6 @@ class RoutineImportController extends Controller
                 $group = DB::table('tblSubjectGroup')->where('Status', 1)->where('DepartmentID', $departmentId)->where('BatchID', $batchId)->whereRaw('LOWER(SubjectGroupName) = ?', [strtolower($groupName)])->first();
                 if (!$group) throw new \RuntimeException("Row {$line}: group '{$groupName}' was not found or is inactive.");
             }
-            if ($teachers->isEmpty()) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' was not found or is inactive.");
-            if ($teachers->count() > 1) throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' matches multiple active employees.");
-            $teacher = $teachers->first();
-            $biometricId = DailyPunches::biometricKey($teacher->ZKUserID);
-            if ($biometricId === null || $biometricId === '0' || strlen($biometricId) > 18) {
-                throw new \RuntimeException("Row {$line}: teacher code '{$teacherCode}' must have a valid numeric ZKT user ID before importing a routine.");
-            }
-            if (count($biometricOwners[$biometricId] ?? []) !== 1) {
-                throw new \RuntimeException("Row {$line}: the teacher's ZKT user ID is assigned to multiple people. Resolve the duplicate before importing a routine.");
-            }
             if (!$room) throw new \RuntimeException("Row {$line}: room '{$roomNumber}' was not found or is inactive.");
             if (!$room->DeviceID) throw new \RuntimeException("Row {$line}: room '{$roomNumber}' has no active attendance device.");
             $remarks = array_filter([
@@ -454,7 +448,17 @@ class RoutineImportController extends Controller
                 filled($data['level'] ?? null) ? 'Level '.trim((string) $data['level']) : null,
                 filled($data['term'] ?? null) ? 'Term '.trim((string) $data['term']) : null,
             ]);
-            $result[] = ['line' => $line, 'weekday' => $weekday, 'start' => $start, 'end' => $end, 'subject' => $subject, 'section' => $section, 'group' => $group, 'teacher' => $teacher, 'room' => $room, 'remarks' => $remarks ? implode(' | ', $remarks) : null];
+            foreach ($teacherCodes as $teacherIndex => $code) {
+                $teachers = DB::table('tblRosterPerson')->where('Status', 1)->where('EmployeeCode', $code)->get();
+                if ($teachers->isEmpty()) throw new \RuntimeException("Row {$line}: teacher code '{$code}' was not found or is inactive.");
+                if ($teachers->count() > 1) throw new \RuntimeException("Row {$line}: teacher code '{$code}' matches multiple active employees.");
+                $teacher = $teachers->first();
+                if (count($teacherNames) > 1 && mb_strtolower(preg_replace('/\s+/u', ' ', $teacherNames[$teacherIndex])) !== mb_strtolower(preg_replace('/\s+/u', ' ', trim((string) $teacher->PersonName)))) throw new \RuntimeException("Row {$line}: teacher name '{$teacherNames[$teacherIndex]}' does not match teacher code '{$code}'. Check their order and spelling.");
+                $biometricId = DailyPunches::biometricKey($teacher->ZKUserID);
+                if ($biometricId === null || $biometricId === '0' || strlen($biometricId) > 18) throw new \RuntimeException("Row {$line}: teacher code '{$code}' must have a valid numeric ZKT user ID before importing a routine.");
+                if (count($biometricOwners[$biometricId] ?? []) !== 1) throw new \RuntimeException("Row {$line}: the teacher's ZKT user ID is assigned to multiple people. Resolve the duplicate before importing a routine.");
+                $result[] = ['line' => $line, 'weekday' => $weekday, 'start' => $start, 'end' => $end, 'subject' => $subject, 'section' => $section, 'group' => $group, 'teacher' => $teacher, 'room' => $room, 'remarks' => $remarks ? implode(' | ', $remarks) : null];
+            }
         }
         return $result;
     }

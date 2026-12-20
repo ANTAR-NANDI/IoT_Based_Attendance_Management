@@ -38,12 +38,14 @@
                 <tr>
                     <td class="time">{{ \Carbon\Carbon::parse($slot['Date'])->format('d M Y') }}<br>{{ $slot['Start'] }} - {{ $slot['End'] }}</td>
                     @foreach($roomGroup as $location)
-                        @php($row = $slot['rooms'][$location->RosterLocationID] ?? null)
-                        @if(!$row)
+                        @php($roomRows = $slot['rooms'][$location->RosterLocationID] ?? [])
+                        @if(!$roomRows)
                             <td class="empty">Not scheduled</td>
                         @else
+                            <td>
+                            @foreach($roomRows as $row)
                             @php($color = $row['Status'] === 'Present' ? 'present' : ($row['Status'] === 'Proxy' ? 'proxy' : ($row['Status'] === 'Absent' ? 'absent' : '')))
-                            <td class="{{ $color }}">
+                            <div class="{{ $color }}" style="padding: 4px; margin-bottom: 5px;">
                                 <strong>{{ $row['PersonName'] }}</strong><br>
                                 <span class="small">{{ $row['SubjectName'] ? $row['SubjectCode'].' - '.$row['SubjectName'] : $row['AssignmentType'] }}</span><br>
                                 <span class="small">{{ $row['SubjectSection'] ? 'Section: '.$row['SubjectSection'] : '' }}{{ $row['AcademicDepartmentName'] ? ' · '.$row['AcademicDepartmentName'] : '' }}<br>{{ $row['BatchName'] ? $row['BatchName'].($row['AcademicSession'] ? ', '.$row['AcademicSession'] : '').($row['AcademicSemester'] ? ', Sem '.$row['AcademicSemester'] : '') : '' }}</span>
@@ -51,6 +53,8 @@
                                 <span class="small">In: {{ $row['CheckIn'] ?? '-' }} · Out: {{ $row['CheckOut'] ?? '-' }}</span>
                                 @if($row['EarlyOutMinutes'] !== null)<br><span class="small">Early out: {{ ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)) < 60 ? ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)).' sec' : number_format((float) $row['EarlyOutMinutes'], 2).' min' }}</span>@endif
                                 @if($row['Status'] === 'Proxy' && $row['ActualPerson'])<br><span class="small">Proxy: {{ $row['ActualPerson'] }}</span>@endif
+                            </div>
+                            @endforeach
                             </td>
                         @endif
                     @endforeach

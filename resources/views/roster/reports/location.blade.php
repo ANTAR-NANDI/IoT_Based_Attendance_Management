@@ -60,11 +60,12 @@
                         <tr class="border-t align-top">
                             <td class="border-r bg-slate-100 px-3 py-4 font-bold text-slate-800"><div>{{ \Carbon\Carbon::parse($slot['Date'])->format('d M Y') }}</div><div class="mt-1 text-xs font-medium text-slate-600">{{ $slot['Start'] }} - {{ $slot['End'] }}</div></td>
                             @foreach($selectedLocations as $location)
-                                @php($row = $slot['rooms'][$location->RosterLocationID] ?? null)
-                                <td class="border-r p-1 {{ !$row ? 'bg-slate-200 text-center align-middle' : '' }}">
-                                    @if(!$row)
+                                @php($roomRows = $slot['rooms'][$location->RosterLocationID] ?? [])
+                                <td class="border-r p-1 {{ !$roomRows ? 'bg-slate-200 text-center align-middle' : '' }}">
+                                    @if(!$roomRows)
                                         <span class="text-xs font-semibold text-slate-600">Not scheduled</span>
                                     @else
+                                        @foreach($roomRows as $row)
                                         @php($colors = match($row['Status']) { 'Present' => 'border-blue-700 bg-blue-200', 'Absent' => 'border-red-700 bg-red-200', 'Proxy' => 'border-amber-700 bg-amber-200', 'No Punch-out' => 'border-orange-700 bg-orange-200', 'Holiday' => 'border-violet-700 bg-violet-100', 'Upcoming' => 'border-violet-700 bg-violet-200', 'Running' => 'border-emerald-700 bg-emerald-200', default => 'border-slate-600 bg-slate-200' })
                                         <div class="w-full rounded-lg border-2 {{ $colors }} p-3 text-slate-900">
                                             <div class="font-bold">{{ $row['PersonName'] }}</div>
@@ -81,6 +82,7 @@
                                                 <div class="mt-1 text-xs text-red-800">{{ (float) ($row['LateMinutes'] ?? 0) >= 5 ? 'Late '.number_format((float) $row['LateMinutes'], 2).' min' : '' }}{{ (float) ($row['LateMinutes'] ?? 0) >= 5 && $row['EarlyOutMinutes'] !== null ? ' · ' : '' }}{{ $row['EarlyOutMinutes'] !== null ? ('Early out '.(($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)) < 60 ? ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)).' sec' : number_format((float) $row['EarlyOutMinutes'], 2).' min')) : '' }}</div>
                                             @endif
                                         </div>
+                                        @endforeach
                                     @endif
                                 </td>
                             @endforeach

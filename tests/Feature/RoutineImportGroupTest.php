@@ -18,14 +18,14 @@ class RoutineImportGroupTest extends TestCase
         DB::purge('sqlite');
         Schema::create('tblSubjectSection', function (Blueprint $t) { $t->id('SubjectSectionID'); $t->string('SubjectSectionName'); });
         Schema::create('tblSubject', function (Blueprint $t) { $t->id('SubjectID'); $t->string('Code'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('SubjectSectionID'); $t->string('SubjectType'); });
-        Schema::create('tblRosterPerson', function (Blueprint $t) { $t->id('RosterPersonID'); $t->string('EmployeeCode'); $t->string('ZKUserID')->nullable(); $t->boolean('Status'); });
+        Schema::create('tblRosterPerson', function (Blueprint $t) { $t->id('RosterPersonID'); $t->string('PersonName')->nullable(); $t->string('EmployeeCode'); $t->string('ZKUserID')->nullable(); $t->boolean('Status'); });
         Schema::create('tblDevice', function (Blueprint $t) { $t->id('DeviceID'); $t->boolean('Status'); });
         Schema::create('tblRosterLocation', function (Blueprint $t) { $t->id('RosterLocationID'); $t->unsignedBigInteger('DeviceID'); $t->boolean('Status'); });
         Schema::create('tblAcademicSection', function (Blueprint $t) { $t->id('AcademicSectionID'); $t->string('AcademicSectionName'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('BatchID'); $t->boolean('Status'); });
         Schema::create('tblSubjectGroup', function (Blueprint $t) { $t->id('SubjectGroupID'); $t->string('SubjectGroupName'); $t->unsignedBigInteger('DepartmentID'); $t->unsignedBigInteger('BatchID'); $t->boolean('Status'); });
         DB::table('tblSubjectSection')->insert(['SubjectSectionID' => 1, 'SubjectSectionName' => 'A']);
         DB::table('tblSubject')->insert(['SubjectID' => 1, 'Code' => 'CSE101', 'DepartmentID' => 1, 'SubjectSectionID' => 1, 'SubjectType' => 'Theory']);
-        DB::table('tblRosterPerson')->insert(['RosterPersonID' => 1, 'EmployeeCode' => 'T-01', 'ZKUserID' => '123', 'Status' => 1]);
+        DB::table('tblRosterPerson')->insert(['RosterPersonID' => 1, 'PersonName' => 'Teacher One', 'EmployeeCode' => 'T-01', 'ZKUserID' => '123', 'Status' => 1]);
         DB::table('tblDevice')->insert(['DeviceID' => 1, 'Status' => 1]);
         DB::table('tblRosterLocation')->insert(['RosterLocationID' => 1, 'DeviceID' => 1, 'Status' => 1]);
         DB::table('tblAcademicSection')->insert(['AcademicSectionID' => 1, 'AcademicSectionName' => 'A', 'DepartmentID' => 1, 'BatchID' => 1, 'Status' => 1]);
@@ -43,6 +43,28 @@ class RoutineImportGroupTest extends TestCase
     public function test_theory_subject_accepts_group_for_its_department_and_batch(): void
     {
         $this->assertSame(1, $this->resolve(1)[0]['group']->SubjectGroupID);
+    }
+
+    public function test_multiple_teacher_codes_on_one_class_produce_separate_assignments(): void
+    {
+        DB::table('tblRosterPerson')->insert(['RosterPersonID' => 2, 'PersonName' => 'Teacher Two', 'EmployeeCode' => 'T-02', 'ZKUserID' => '456', 'Status' => 1]);
+        $rows = (new ReflectionMethod(RoutineImportController::class, 'resolveRows'))->invoke(app(RoutineImportController::class), [
+            ['Day', 'In Time', 'Out Time', 'Subject Code', 'Subject Section', 'Teacher Name', 'Teacher Code', 'Room Number', 'Room ID'],
+            ['Sunday', '09:00', '10:00', 'CSE101', 'A', "Teacher One\nTeacher Two", "T-01\nT-02", '101', '1'],
+        ], 1, 1, '2026-01-01', '2026-01-31');
+        $this->assertCount(2, $rows);
+        $this->assertSame([1, 2], array_map(fn ($r) => $r['teacher']->RosterPersonID, $rows));
+        $this->assertSame($rows[0]['subject']->SubjectID, $rows[1]['subject']->SubjectID);
+        $this->assertSame($rows[0]['room']->RosterLocationID, $rows[1]['room']->RosterLocationID);
+    }
+
+    public function test_multiple_teacher_names_require_matching_codes(): void
+    {
+        $this->expectExceptionMessage('enter one Teacher Code for each teacher name');
+        (new ReflectionMethod(RoutineImportController::class, 'resolveRows'))->invoke(app(RoutineImportController::class), [
+            ['Day', 'In Time', 'Out Time', 'Subject Code', 'Subject Section', 'Teacher Name', 'Teacher Code', 'Room Number', 'Room ID'],
+            ['Sunday', '09:00', '10:00', 'CSE101', 'A', "Teacher One\nTeacher Two", 'T-01', '101', '1'],
+        ], 1, 1, '2026-01-01', '2026-01-31');
     }
 
     public function test_routine_accepts_subject_owned_by_another_department(): void
