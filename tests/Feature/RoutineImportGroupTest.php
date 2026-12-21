@@ -11,6 +11,41 @@ use Tests\TestCase;
 
 class RoutineImportGroupTest extends TestCase
 {
+    public function test_template_section_dropdown_shows_each_name_once_but_keeps_all_reference_rows(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'routine-test-');
+        copy(public_path('templates/routine-import-template.xlsx'), $path);
+        try {
+            $sections = [
+                (object) ['AcademicSectionName' => 'A', 'AcademicSectionID' => 1, 'DepartmentName' => 'CSE', 'BatchName' => '50'],
+                (object) ['AcademicSectionName' => 'a', 'AcademicSectionID' => 2, 'DepartmentName' => 'EEE', 'BatchName' => '51'],
+                (object) ['AcademicSectionName' => 'B', 'AcademicSectionID' => 3, 'DepartmentName' => 'CSE', 'BatchName' => '50'],
+            ];
+            $subjects = [
+                (object) ['SubjectID' => 10, 'Code' => 'CSE101', 'SubjectSectionName' => 'A', 'DepartmentName' => 'CSE'],
+                (object) ['SubjectID' => 11, 'Code' => 'CSE101', 'SubjectSectionName' => 'B', 'DepartmentName' => 'CSE'],
+            ];
+            (new ReflectionMethod(RoutineImportController::class, 'refreshLookupWorksheets'))->invoke(app(RoutineImportController::class), $path, [], $subjects, [], [], $sections);
+            $zip = new \ZipArchive();
+            $this->assertTrue($zip->open($path));
+            $main = $zip->getFromName('xl/worksheets/sheet1.xml');
+            $reference = $zip->getFromName('xl/worksheets/sheet7.xml');
+            $subjectReference = $zip->getFromName('xl/worksheets/sheet3.xml');
+            $zip->close();
+            $this->assertStringContainsString('Sections!$E$2:$E$3', $main);
+            $this->assertStringContainsString('EEE', $reference);
+            $this->assertStringContainsString('r="E2"', $reference);
+            $this->assertStringContainsString('r="E3"', $reference);
+            $this->assertStringNotContainsString('r="E4"', $reference);
+            $this->assertStringContainsString('SUBSTITUTE(D2', $main);
+            $this->assertStringContainsString('TRIM(E2)', $main);
+            $this->assertStringContainsString('CSE101|A', $subjectReference);
+            $this->assertStringContainsString('CSE101|B', $subjectReference);
+        } finally {
+            unlink($path);
+        }
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

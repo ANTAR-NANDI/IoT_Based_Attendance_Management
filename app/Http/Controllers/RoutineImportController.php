@@ -103,8 +103,13 @@ class RoutineImportController extends Controller
             }
             $relationships = str_replace('</Relationships>', '<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet6.xml" Id="rIdRoutineGroups"/><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet7.xml" Id="rIdRoutineSections"/></Relationships>', $relationships, $relationshipChanges);
             $types = str_replace('</Types>', '<Override PartName="/xl/worksheets/sheet6.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet7.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>', $types, $typeChanges);
-            $lastSectionRow = max(2, count($sections) + 1);
-            $sheet = str_replace('Lists!$E$2:$E$10', 'Sections!$A$2:$A$'.$lastSectionRow, $sheet, $sectionValidationChanges);
+            // A section name can belong to several departments or batches.
+            // Keep every reference record, but show each name once in the dropdown.
+            $sectionNames = collect($sections)->map(fn ($section) => trim((string) $section->AcademicSectionName))
+                ->filter(fn ($name) => $name !== '')
+                ->unique(fn ($name) => mb_strtolower($name, 'UTF-8'))->values()->all();
+            $lastSectionRow = max(2, count($sectionNames) + 1);
+            $sheet = str_replace('Lists!$E$2:$E$10', 'Sections!$E$2:$E$'.$lastSectionRow, $sheet, $sectionValidationChanges);
             $lastGroupRow = max(2, count($groups) + 1);
             $lastSubjectRow = max(2, count($subjects) + 1);
             $changedRows = 0;
@@ -156,10 +161,12 @@ class RoutineImportController extends Controller
                 array_map(fn ($group) => [$group->SubjectGroupName, (string) $group->SubjectGroupID, $group->DepartmentName ?? '', $group->BatchName ?? ''], $groups),
                 [28, 18, 35, 22]
             ));
+            $sectionRows = array_map(fn ($section) => [$section->AcademicSectionName, (string) $section->AcademicSectionID, $section->DepartmentName ?? '', $section->BatchName ?? ''], $sections);
+            foreach ($sectionNames as $index => $name) $sectionRows[$index][] = $name;
             $zip->addFromString('xl/worksheets/sheet7.xml', $this->lookupWorksheetXml(
-                ['Section', 'Section ID', 'Department', 'Batch'],
-                array_map(fn ($section) => [$section->AcademicSectionName, (string) $section->AcademicSectionID, $section->DepartmentName ?? '', $section->BatchName ?? ''], $sections),
-                [28, 18, 35, 22]
+                ['Section', 'Section ID', 'Department', 'Batch', 'Dropdown sections'],
+                $sectionRows,
+                [28, 18, 35, 22, 28]
             ));
             $zip->addFromString('xl/worksheets/sheet2.xml', $this->lookupWorksheetXml(
                 ['Teacher Name', 'Short Name', 'Teacher Code'],

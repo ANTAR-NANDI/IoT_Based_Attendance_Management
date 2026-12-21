@@ -94,6 +94,17 @@ class RosterAssignmentController extends Controller
 
     public function store(Request $request)
     {
+        $request->validate([
+            'AddSecondFaculty' => ['nullable', 'boolean'],
+            'SecondFacultyID' => [Rule::requiredIf($request->boolean('AddSecondFaculty')), 'nullable', 'integer', 'different:RosterPersonID', 'different:ProxyPersonID', Rule::exists('tblRosterPerson', 'RosterPersonID')->where(fn ($q) => $q->where('Status', 1)->where('CampusRole', '!=', 'Student'))],
+        ]);
+        $secondFaculty = $request->boolean('AddSecondFaculty') ? $request->input('SecondFacultyID') : null;
+        if ($secondFaculty) {
+            $subjectType = DB::table('tblSubject')->where('SubjectID', $request->input('SubjectID'))->value('SubjectType');
+            if ($request->input('AssignmentType') !== 'Class Duty' || !preg_match('/\blab(?:oratory)?\b/i', (string) $subjectType)) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['SecondFacultyID' => 'A second faculty can only be added to a regular lab class.']);
+            }
+        }
         $data = $this->assignmentData($request);
         $dates = $this->datesFor($request);
         $recurrence = $this->recurrenceData($request);
@@ -101,9 +112,11 @@ class RosterAssignmentController extends Controller
             $candidate = array_merge($data, ['RosterDate' => $date]);
             if ($this->conflicts($candidate)) return back()->withInput()->withErrors(['RosterPersonID' => "Schedule conflict on {$date}. This person already has an overlapping duty."]);
             if ($this->roomConflicts($candidate)) return back()->withInput()->withErrors(['RosterLocationID' => "Room conflict on {$date}. This room is already booked during the selected time frame."]);
+            if ($secondFaculty && $this->conflicts(array_merge($candidate, ['RosterPersonID' => $secondFaculty]))) return back()->withInput()->withErrors(['SecondFacultyID' => "Schedule conflict on {$date}. Faculty 2 already has an overlapping duty."]);
         }
         $seriesId = (string) Str::uuid();
-        DB::transaction(function () use ($data, $dates, $recurrence, $seriesId) {
+        $secondSeriesId = $secondFaculty ? (string) Str::uuid() : null;
+        DB::transaction(function () use ($data, $dates, $recurrence, $seriesId, $secondFaculty, $secondSeriesId) {
             foreach ($dates as $date) {
                 DB::table('tblRosterAssignment')->insert(array_merge($data, $recurrence, [
                     'RosterSeriesID' => $seriesId,
@@ -111,6 +124,15 @@ class RosterAssignmentController extends Controller
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]));
+                if ($secondFaculty) {
+                    DB::table('tblRosterAssignment')->insert(array_merge($data, $recurrence, [
+                        'RosterPersonID' => $secondFaculty,
+                        'RosterSeriesID' => $secondSeriesId,
+                        'RosterDate' => $date,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]));
+                }
             }
         });
         $request->attributes->set('activity_record_id', 'series:'.$seriesId);

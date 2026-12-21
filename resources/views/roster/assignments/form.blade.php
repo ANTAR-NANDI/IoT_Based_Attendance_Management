@@ -49,8 +49,12 @@
             <div id="lab-group-mode-section" class="hidden rounded-lg border border-violet-100 bg-violet-50 p-4"><label class="font-semibold text-violet-900">Class group mode</label><select id="lab-group-mode" name="LabGroupMode" class="mt-1 w-full rounded border p-2"><option value="WholeBatch" @selected(old('LabGroupMode', $assignment?->SubjectGroupID ? 'Group' : 'WholeBatch') === 'WholeBatch')>Whole batch</option><option value="Group" @selected(old('LabGroupMode', $assignment?->SubjectGroupID ? 'Group' : 'WholeBatch') === 'Group')>Specific group</option></select><p class="mt-1 text-xs text-violet-700">Choose whether this class is taken by the full batch or by one group.</p></div>
             <div id="subject-group-section" class="hidden"><label>Group *</label><select id="subject-group-id" name="SubjectGroupID" class="mt-1 w-full rounded border p-2"><option value="">Select group</option>@foreach($subjectGroups as $group)<option data-department-id="{{ $group->DepartmentID }}" data-batch-id="{{ $group->BatchID }}" value="{{ $group->SubjectGroupID }}" @selected(old('SubjectGroupID', $assignment?->SubjectGroupID) == $group->SubjectGroupID)>{{ $group->SubjectGroupName }}</option>@endforeach</select></div>
             <div id="exact-time-section" class="md:col-span-2 rounded-lg border border-emerald-100 bg-emerald-50 p-4"><div class="mb-3 text-sm font-semibold text-emerald-900">Exact class / exam time — required for all duty types</div><div class="grid gap-5 md:grid-cols-2"><div><label>Start time</label><input type="time" name="CustomStartTime" value="{{ old('CustomStartTime',$assignment ? \Carbon\Carbon::parse($assignment->StartTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div><div><label>End time</label><input type="time" name="CustomEndTime" value="{{ old('CustomEndTime',$assignment ? \Carbon\Carbon::parse($assignment->EndTime)->format('H:i') : '') }}" class="mt-1 w-full rounded border p-2"></div></div></div>
-            <div><label>Faculty *</label><select required id="roster-person-id" name="RosterPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('RosterPersonID',$assignment?->RosterPersonID) == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select></div>
+            <div><label>Faculty 1 *</label><select required id="roster-person-id" name="RosterPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('RosterPersonID',$assignment?->RosterPersonID) == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select></div>
             <div><label>Planned proxy faculty</label><select name="ProxyPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search proxy faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('ProxyPersonID',$assignment?->ProxyPersonID) == $person->RosterPersonID)>{{ $person->PersonName }}</option>@endforeach</select></div>
+            @if(!$assignment)
+            <div id="second-faculty-toggle" class="hidden md:col-span-2"><label><input type="checkbox" id="add-second-faculty" name="AddSecondFaculty" value="1" @checked(old('AddSecondFaculty'))> Add Faculty 2 for this lab class</label></div>
+            <div id="second-faculty-section" class="hidden"><label>Faculty 2 *</label><select id="second-faculty-id" name="SecondFacultyID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('SecondFacultyID') == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">Each faculty gets a separate attendance record for the same class.</p></div>
+            @endif
             <div id="shift-section"><label>Shift template (General / Other / Security)</label><select name="RosterShiftID" class="mt-1 w-full rounded border p-2"><option value="">Select a shift template</option>@foreach($shifts as $shift)<option value="{{ $shift->RosterShiftID }}" @selected(old('RosterShiftID',$assignment?->RosterShiftID) == $shift->RosterShiftID)>{{ $shift->ShiftName }}</option>@endforeach</select></div>
             <div><label>Room No.</label><select name="RosterLocationID" class="mt-1 w-full rounded border p-2"><option value="">Select room</option>@foreach($locations as $location)<option value="{{ $location->RosterLocationID }}" @selected(old('RosterLocationID',$assignment?->RosterLocationID) == $location->RosterLocationID)>{{ $location->LocationName }}{{ $location->DeviceName ? ' — '.$location->DeviceName : ' — no ZKT device' }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">The room’s active ZKT device is assigned automatically. A room is required for classes and exams.</p></div>
             <div><label>Status</label><select name="Status" class="mt-1 w-full rounded border p-2"><option value="Active" @selected(old('Status',$assignment?->Status ?? 'Active') === 'Active')>Active</option><option value="Cancelled" @selected(old('Status',$assignment?->Status) === 'Cancelled')>Cancelled</option><option value="Hold" @selected(old('Status',$assignment?->Status) === 'Hold')>Hold</option></select></div>
@@ -75,6 +79,10 @@
     const subjectGroupSection = document.getElementById('subject-group-section');
     const subjectGroupSelect = document.getElementById('subject-group-id');
     const teacherSelect = document.getElementById('roster-person-id');
+    const secondFacultyToggle = document.getElementById('second-faculty-toggle');
+    const addSecondFaculty = document.getElementById('add-second-faculty');
+    const secondFacultySection = document.getElementById('second-faculty-section');
+    const secondFacultySelect = document.getElementById('second-faculty-id');
     const makeupSourceSection = document.getElementById('makeup-source-section');
     const makeupSource = document.getElementById('makeup-source');
 
@@ -114,6 +122,15 @@
     }
     function updateLabGroupFields() {
         const selectedSubject = subjectSelect.selectedOptions[0];
+        if (secondFacultyToggle) {
+            const eligible = assignmentType.value === 'Class Duty' && /\blab(?:oratory)?\b/i.test(selectedSubject?.dataset.subjectType || '');
+            secondFacultyToggle.classList.toggle('hidden', !eligible);
+            if (!eligible) addSecondFaculty.checked = false;
+            const enabled = eligible && addSecondFaculty.checked;
+            secondFacultySection.classList.toggle('hidden', !enabled);
+            secondFacultySelect.disabled = !enabled;
+            secondFacultySelect.required = enabled;
+        }
         const isLab = !academicSection.classList.contains('hidden') && Boolean(selectedSubject?.value);
         const useGroup = isLab && labGroupMode.value === 'Group';
         [...subjectGroupSelect.options].slice(1).forEach(option => { const matches = option.dataset.departmentId === departmentSelect.value && option.dataset.batchId === batchSelect.value; option.hidden = option.disabled = !matches; });
@@ -147,6 +164,7 @@
     batchSelect.addEventListener('change', updateLabGroupFields);
     subjectSelect.addEventListener('change', updateLabGroupFields);
     labGroupMode.addEventListener('change', updateLabGroupFields);
+    if (addSecondFaculty) addSecondFaculty.addEventListener('change', updateLabGroupFields);
     makeupSource.addEventListener('change', applyMakeupSource);
     updateDutyFields();
     updateRepeatFields();
