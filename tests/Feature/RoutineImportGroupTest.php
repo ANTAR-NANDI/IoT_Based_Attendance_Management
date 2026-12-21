@@ -25,7 +25,8 @@ class RoutineImportGroupTest extends TestCase
                 (object) ['SubjectID' => 10, 'Code' => 'CSE101', 'SubjectSectionName' => 'A', 'DepartmentName' => 'CSE'],
                 (object) ['SubjectID' => 11, 'Code' => 'CSE101', 'SubjectSectionName' => 'B', 'DepartmentName' => 'CSE'],
             ];
-            (new ReflectionMethod(RoutineImportController::class, 'refreshLookupWorksheets'))->invoke(app(RoutineImportController::class), $path, [], $subjects, [], [], $sections);
+            $subjectSections = [(object) ['SubjectSectionID' => 1, 'SubjectSectionName' => 'A'], (object) ['SubjectSectionID' => 2, 'SubjectSectionName' => 'B'], (object) ['SubjectSectionID' => 3, 'SubjectSectionName' => 'C']];
+            (new ReflectionMethod(RoutineImportController::class, 'refreshLookupWorksheets'))->invoke(app(RoutineImportController::class), $path, [], $subjects, [], [], $sections, $subjectSections);
             $zip = new \ZipArchive();
             $this->assertTrue($zip->open($path));
             $main = $zip->getFromName('xl/worksheets/sheet1.xml');
@@ -33,6 +34,7 @@ class RoutineImportGroupTest extends TestCase
             $subjectReference = $zip->getFromName('xl/worksheets/sheet3.xml');
             $zip->close();
             $this->assertStringContainsString('Sections!$E$2:$E$3', $main);
+            $this->assertStringContainsString('Subjects!$F$2:$F$4', $main);
             $this->assertStringContainsString('EEE', $reference);
             $this->assertStringContainsString('r="E2"', $reference);
             $this->assertStringContainsString('r="E3"', $reference);
@@ -41,6 +43,7 @@ class RoutineImportGroupTest extends TestCase
             $this->assertStringContainsString('TRIM(E2)', $main);
             $this->assertStringContainsString('CSE101|A', $subjectReference);
             $this->assertStringContainsString('CSE101|B', $subjectReference);
+            $this->assertStringContainsString('r="F4"', $subjectReference);
         } finally {
             unlink($path);
         }

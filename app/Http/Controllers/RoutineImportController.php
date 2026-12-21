@@ -47,12 +47,14 @@ class RoutineImportController extends Controller
             ->orderBy('subject.Code')
             ->orderBy('section.SubjectSectionName')
             ->get(['subject.SubjectID', 'subject.Code', 'subject.SubjectName', 'section.SubjectSectionName', 'department.DepartmentName']);
+        $subjectSections = DB::table('tblSubjectSection')->where('Status', 1)
+            ->orderBy('SubjectSectionName')->get(['SubjectSectionID', 'SubjectSectionName']);
         $rooms = DB::table('tblRosterLocation')
             ->where('Status', 1)
             ->orderBy('LocationName')
             ->get(['RosterLocationID', 'LocationName']);
 
-        return response()->streamDownload(function () use ($template, $teachers, $subjects, $rooms, $groups, $sections) {
+        return response()->streamDownload(function () use ($template, $teachers, $subjects, $rooms, $groups, $sections, $subjectSections) {
             $temporaryTemplate = tempnam(storage_path('app'), 'routine-template-');
 
             try {
@@ -60,7 +62,7 @@ class RoutineImportController extends Controller
                     throw new \RuntimeException('The Excel template could not be prepared.');
                 }
 
-                $this->refreshLookupWorksheets($temporaryTemplate, $teachers->all(), $subjects->all(), $rooms->all(), $groups->all(), $sections->all());
+                $this->refreshLookupWorksheets($temporaryTemplate, $teachers->all(), $subjects->all(), $rooms->all(), $groups->all(), $sections->all(), $subjectSections->all());
                 readfile($temporaryTemplate);
             } finally {
                 if ($temporaryTemplate && file_exists($temporaryTemplate)) {
@@ -75,7 +77,7 @@ class RoutineImportController extends Controller
     }
 
     /** Refreshes the live dropdown lookup sheets before the Excel template is downloaded. */
-    private function refreshLookupWorksheets(string $path, array $teachers, array $subjects, array $rooms, array $groups, array $sections): void
+    private function refreshLookupWorksheets(string $path, array $teachers, array $subjects, array $rooms, array $groups, array $sections, array $subjectSections): void
     {
         if (!class_exists(\ZipArchive::class)) {
             throw new \RuntimeException('Excel template downloads need the PHP ZIP extension.');
@@ -110,6 +112,8 @@ class RoutineImportController extends Controller
                 ->unique(fn ($name) => mb_strtolower($name, 'UTF-8'))->values()->all();
             $lastSectionRow = max(2, count($sectionNames) + 1);
             $sheet = str_replace('Lists!$E$2:$E$10', 'Sections!$E$2:$E$'.$lastSectionRow, $sheet, $sectionValidationChanges);
+            $lastSubjectSectionRow = max(2, count($subjectSections) + 1);
+            $sheet = str_replace('Subjects!$B$2:$B$1000', 'Subjects!$F$2:$F$'.$lastSubjectSectionRow, $sheet, $subjectSectionValidationChanges);
             $lastGroupRow = max(2, count($groups) + 1);
             $lastSubjectRow = max(2, count($subjects) + 1);
             $changedRows = 0;
@@ -148,7 +152,7 @@ class RoutineImportController extends Controller
             $validation = '<x:dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="N2:N501"><x:formula1>Groups!$A$2:$A$'.$lastGroupRow.'</x:formula1></x:dataValidation>';
             $sheet = str_replace('</x:dataValidations>', $validation.'</x:dataValidations>', $sheet, $validationChanges);
             $sheet = str_replace('<x:dataValidations count="9">', '<x:dataValidations count="10">', $sheet, $countChanges);
-            if (!$workbookChanges || !$relationshipChanges || !$typeChanges || !$validationChanges || !$countChanges || !$sectionValidationChanges) {
+            if (!$workbookChanges || !$relationshipChanges || !$typeChanges || !$validationChanges || !$countChanges || !$sectionValidationChanges || !$subjectSectionValidationChanges) {
                 throw new \RuntimeException('The Excel template structure is not supported.');
             }
             $sheet = $this->moveSubjectIdAfterSection($sheet);
@@ -173,12 +177,18 @@ class RoutineImportController extends Controller
                 array_map(fn ($teacher) => [$teacher->PersonName, $teacher->ShortName, $teacher->EmployeeCode], $teachers),
                 [35, 18, 18]
             ));
-            $zip->addFromString('xl/worksheets/sheet3.xml', $this->lookupWorksheetXml(
-                ['Subject Code', 'Subject Section', 'Subject Department', 'Code and Section Key', 'Subject ID'],
-                array_map(fn ($subject) => [(string) $subject->Code, $subject->SubjectSectionName, $subject->DepartmentName,
+            $subjectRows = array_map(fn ($subject) => [(string) $subject->Code, $subject->SubjectSectionName, $subject->DepartmentName,
                     mb_strtoupper(preg_replace('/\s+/u', '', (string) $subject->Code), 'UTF-8').'|'.mb_strtoupper(trim((string) $subject->SubjectSectionName), 'UTF-8'),
-                    (string) $subject->SubjectID], $subjects),
-                [22, 24, 35, 35, 16]
+                    (string) $subject->SubjectID], $subjects);
+            foreach ($subjectSections as $index => $subjectSection) {
+                if (!isset($subjectRows[$index])) $subjectRows[$index] = array_fill(0, 5, '');
+                $subjectRows[$index][] = $subjectSection->SubjectSectionName;
+                $subjectRows[$index][] = (string) $subjectSection->SubjectSectionID;
+            }
+            $zip->addFromString('xl/worksheets/sheet3.xml', $this->lookupWorksheetXml(
+                ['Subject Code', 'Subject Section', 'Subject Department', 'Code and Section Key', 'Subject ID', 'Available Subject Sections', 'Subject Section ID'],
+                $subjectRows,
+                [22, 24, 35, 35, 16, 26, 20]
             ));
             $zip->addFromString('xl/worksheets/sheet4.xml', $this->lookupWorksheetXml(
                 ['Room ID', 'Room Number'],

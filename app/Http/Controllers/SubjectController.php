@@ -169,10 +169,10 @@ class SubjectController extends Controller
 
     private function ensureUniqueSection(Request $request, ?int $ignoreId = null): void
     {
-        $exists = DB::table('tblSubject')->where('DepartmentID', $request->DepartmentID)->where('Code', trim($request->Code))
+        $exists = DB::table('tblSubject')->whereRaw('LOWER(TRIM(Code)) = ?', [mb_strtolower(trim((string) $request->Code), 'UTF-8')])
             ->when($request->filled('SubjectSectionID'), fn ($query) => $query->where('SubjectSectionID', $request->SubjectSectionID), fn ($query) => $query->whereNull('SubjectSectionID'))
             ->when($ignoreId, fn ($query) => $query->where('SubjectID', '!=', $ignoreId))->exists();
-        if ($exists) throw ValidationException::withMessages(['SubjectSectionID' => 'This department already has the same subject code and section.']);
+        if ($exists) throw ValidationException::withMessages(['SubjectSectionID' => 'A subject with this code and section already exists. Select a different section or edit the existing subject.']);
     }
 
     private function sectionName(Request $request): string
