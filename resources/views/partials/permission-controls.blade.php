@@ -4,7 +4,8 @@
     foreach (app('router')->getRoutes() as $permissionRoute) {
         if (!in_array('route.permission', $permissionRoute->gatherMiddleware(), true)) continue;
         $permissionName = \App\Support\PermissionCatalog::forRoute($permissionRoute->getName() ?? '');
-        $permissionRouteRules[] = ['uri' => $permissionRoute->uri(), 'methods' => $permissionRoute->methods(), 'allowed' => $permissionName && auth()->user()->hasPermission($permissionName)];
+        $readOnlyBlocked = \App\Support\SetupReadOnly::blocks($permissionRoute->getName() ?? '');
+        $permissionRouteRules[] = ['uri' => $permissionRoute->uri(), 'methods' => $permissionRoute->methods(), 'allowed' => !$readOnlyBlocked && $permissionName && auth()->user()->hasPermission($permissionName)];
     }
     $applicationBaseUrl = url('/');
 @endphp

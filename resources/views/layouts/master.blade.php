@@ -129,6 +129,9 @@
             @if(request()->routeIs('reports.*', 'campus-attendance.report', 'employee.attendance.report', 'roster.people.statistics'))
                 @include('partials.report-header')
             @endif
+            @if(\App\Support\SetupReadOnly::isIndex(request()->route()?->getName() ?? ''))
+                <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">This setup is read-only. Adding, editing, deleting and importing are disabled.</div>
+            @endif
             @yield('content')
             @if(request()->routeIs('reports.*', 'campus-attendance.report', 'employee.attendance.report', 'roster.people.statistics'))
                 @include('partials.report-footer')

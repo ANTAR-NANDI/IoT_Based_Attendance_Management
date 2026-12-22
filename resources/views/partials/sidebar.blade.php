@@ -74,6 +74,7 @@
                 $sections[] = ['heading' => $item['heading'], 'items' => []];
                 continue;
             }
+            if (\App\Support\SetupReadOnly::blocks($item['route'])) continue;
             $requiredPermission = \App\Support\PermissionCatalog::forRoute($item['route']);
             if ($requiredPermission && !Auth::user()->hasPermission($requiredPermission)) continue;
             $item['activePattern'] = $item['active'] ?? (str_ends_with($item['route'], '.index') ? str_replace('.index', '.*', $item['route']) : $item['route'].'*');
