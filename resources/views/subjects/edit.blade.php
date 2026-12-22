@@ -109,7 +109,8 @@
                     </div>
 
                     <div><label class="block font-semibold mb-2">Subject Type</label><input type="text" name="SubjectType" value="{{ old('SubjectType', $subject->SubjectType ?? 'Theory') }}" maxlength="20" required class="w-full border rounded-lg px-4 py-2"></div>
-                    <div><label class="block font-semibold mb-2">Section <span class="font-normal text-slate-500">(optional)</span></label><select name="SubjectSectionID" class="w-full border rounded-lg px-4 py-2"><option value="">No section</option>@foreach($sections as $section)<option value="{{ $section->SubjectSectionID }}" @selected(old('SubjectSectionID', $subject->SubjectSectionID) == $section->SubjectSectionID)>{{ $section->SubjectSectionName }}{{ !$section->Status ? ' (Inactive)' : '' }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">For example: Physics Part A or Physics Part B.</p></div>
+                    @php($currentSection = $sections->firstWhere('SubjectSectionID', $subject->SubjectSectionID))
+                    <div><label for="subject-section" class="block font-semibold mb-2">Section</label><input id="subject-section" type="text" readonly value="{{ $currentSection ? $currentSection->SubjectSectionName.(!$currentSection->Status ? ' (Inactive)' : '') : ($subject->SubjectSectionID ? 'Section ID '.$subject->SubjectSectionID.' (unavailable)' : 'No section') }}" class="w-full border rounded-lg px-4 py-2 bg-slate-100 text-slate-600"><p class="mt-1 text-xs text-slate-500">Section cannot be changed after the subject is created.</p></div>
 
                 </div>
 

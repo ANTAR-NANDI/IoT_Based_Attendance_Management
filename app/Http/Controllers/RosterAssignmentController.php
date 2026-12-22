@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\RoutineSlotGuard;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -63,18 +64,18 @@ class RosterAssignmentController extends Controller
         $dates = $this->datesFor($request);
         $recurrence = $this->recurrenceData($request);
 
-        foreach ($dates as $date) {
-            $scheduled = [];
-            foreach ($rows as $row) {
-                $candidate = $row + ['RosterDate' => $date];
-                if ($this->conflicts($candidate) || $this->roomConflicts($candidate) || $this->conflictsWithBatch($candidate, $scheduled)) {
-                    return back()->withInput()->withErrors(['RoutineRows' => "Schedule conflict on {$date}. A teacher or room is already assigned during one of these class times."]);
-                }
-                $scheduled[] = $candidate;
-            }
-        }
-
         DB::transaction(function () use ($rows, $dates, $recurrence) {
+            $this->lockScheduleResources(array_column($rows, 'RosterPersonID'), array_column($rows, 'RosterLocationID'));
+            foreach ($dates as $date) {
+                $scheduled = [];
+                foreach ($rows as $row) {
+                    $candidate = $row + ['RosterDate' => $date];
+                    if ($this->conflicts($candidate) || $this->roomConflicts($candidate, null, null, $scheduled)) {
+                        throw \Illuminate\Validation\ValidationException::withMessages(['RoutineRows' => "Time slot is locked on {$date}. The teacher or room is already booked; only two teachers may share an identical lab class."]);
+                    }
+                    $scheduled[] = $candidate;
+                }
+            }
             foreach ($rows as $row) {
                 $seriesId = (string) Str::uuid();
                 foreach ($dates as $date) {
@@ -108,15 +109,19 @@ class RosterAssignmentController extends Controller
         $data = $this->assignmentData($request);
         $dates = $this->datesFor($request);
         $recurrence = $this->recurrenceData($request);
-        foreach ($dates as $date) {
-            $candidate = array_merge($data, ['RosterDate' => $date]);
-            if ($this->conflicts($candidate)) return back()->withInput()->withErrors(['RosterPersonID' => "Schedule conflict on {$date}. This person already has an overlapping duty."]);
-            if ($this->roomConflicts($candidate)) return back()->withInput()->withErrors(['RosterLocationID' => "Room conflict on {$date}. This room is already booked during the selected time frame."]);
-            if ($secondFaculty && $this->conflicts(array_merge($candidate, ['RosterPersonID' => $secondFaculty]))) return back()->withInput()->withErrors(['SecondFacultyID' => "Schedule conflict on {$date}. Faculty 2 already has an overlapping duty."]);
-        }
         $seriesId = (string) Str::uuid();
         $secondSeriesId = $secondFaculty ? (string) Str::uuid() : null;
         DB::transaction(function () use ($data, $dates, $recurrence, $seriesId, $secondFaculty, $secondSeriesId) {
+            $this->lockScheduleResources([$data['RosterPersonID'], $secondFaculty], [$data['RosterLocationID'] ?? null]);
+            foreach ($dates as $date) {
+                $candidate = array_merge($data, ['RosterDate' => $date]);
+                if ($this->conflicts($candidate)) throw \Illuminate\Validation\ValidationException::withMessages(['RosterPersonID' => "Time slot is locked on {$date}. This person already has an overlapping duty."]);
+                if ($this->roomConflicts($candidate)) throw \Illuminate\Validation\ValidationException::withMessages(['RosterLocationID' => "Time slot is locked on {$date}. The teacher or room is already booked."]);
+                if ($secondFaculty) {
+                    $secondCandidate = array_merge($candidate, ['RosterPersonID' => $secondFaculty]);
+                    if ($this->conflicts($secondCandidate) || $this->roomConflicts($secondCandidate, null, null, [$candidate])) throw \Illuminate\Validation\ValidationException::withMessages(['SecondFacultyID' => "Time slot is locked on {$date}. Faculty 2 or the room is already booked."]);
+                }
+            }
             foreach ($dates as $date) {
                 DB::table('tblRosterAssignment')->insert(array_merge($data, $recurrence, [
                     'RosterSeriesID' => $seriesId,
@@ -153,19 +158,25 @@ class RosterAssignmentController extends Controller
         $recurrence = $this->recurrenceData($request);
         $isSeriesEdit = !empty($assignment->RosterSeriesID) || count($dates) > 1 || $recurrence['RepeatMode'] !== 'Once';
 
-        foreach ($dates as $date) {
-            $candidate = array_merge($data, ['RosterDate' => $date]);
-            if ($this->conflicts($candidate, $assignment->RosterSeriesID ? null : $id, $assignment->RosterSeriesID)) {
-                return back()->withInput()->withErrors(['RosterPersonID' => "Schedule conflict on {$date}. This person already has an overlapping duty."]);
+        DB::transaction(function () use ($id, $assignment, $data, $dates, $recurrence, $isSeriesEdit) {
+            $this->lockScheduleResources([$assignment->RosterPersonID, $data['RosterPersonID']], [$assignment->RosterLocationID, $data['RosterLocationID'] ?? null]);
+            $current = DB::table('tblRosterAssignment')->where('RosterAssignmentID', $id)->lockForUpdate()->firstOrFail();
+            foreach (['RosterPersonID', 'RosterLocationID', 'RosterSeriesID'] as $key) {
+                if ((string) ($current->$key ?? '') !== (string) ($assignment->$key ?? '')) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['RosterPersonID' => 'This routine changed while it was being edited. Refresh and try again.']);
+                }
             }
-            if ($this->roomConflicts($candidate, $assignment->RosterSeriesID ? null : $id, $assignment->RosterSeriesID)) {
-                return back()->withInput()->withErrors(['RosterLocationID' => "Room conflict on {$date}. This room is already booked during the selected time frame."]);
+            foreach ($dates as $date) {
+                $candidate = array_merge($data, ['RosterDate' => $date]);
+                if ($this->conflicts($candidate, $assignment->RosterSeriesID ? null : $id, $assignment->RosterSeriesID)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['RosterPersonID' => "Time slot is locked on {$date}. This person already has an overlapping duty."]);
+                }
+                if ($this->roomConflicts($candidate, $assignment->RosterSeriesID ? null : $id, $assignment->RosterSeriesID)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['RosterLocationID' => "Time slot is locked on {$date}. The teacher or room is already booked."]);
+                }
             }
-        }
-
-        if ($isSeriesEdit) {
-            $seriesId = $assignment->RosterSeriesID ?: (string) Str::uuid();
-            DB::transaction(function () use ($assignment, $data, $dates, $recurrence, $seriesId) {
+            if ($isSeriesEdit) {
+                $seriesId = $assignment->RosterSeriesID ?: (string) Str::uuid();
                 if ($assignment->RosterSeriesID) {
                     DB::table('tblRosterAssignment')->where('RosterSeriesID', $assignment->RosterSeriesID)->delete();
                 } else {
@@ -179,11 +190,11 @@ class RosterAssignmentController extends Controller
                         'updated_at' => now(),
                     ]));
                 }
-            });
-            return redirect()->route('roster.assignments.index', ['month' => Carbon::parse($dates[0])->format('Y-m')])->with('success', 'Entire roster routine updated.');
-        }
-
-        DB::table('tblRosterAssignment')->where('RosterAssignmentID', $id)->update(array_merge($data, ['updated_at' => now()]));
+            } else {
+                DB::table('tblRosterAssignment')->where('RosterAssignmentID', $id)->update(array_merge($data, ['updated_at' => now()]));
+            }
+        });
+        if ($isSeriesEdit) return redirect()->route('roster.assignments.index', ['month' => Carbon::parse($dates[0])->format('Y-m')])->with('success', 'Entire roster routine updated.');
         return redirect()->route('roster.assignments.index', ['month' => Carbon::parse($data['RosterDate'])->format('Y-m')])->with('success', 'Roster duty updated.');
     }
 
@@ -417,6 +428,14 @@ class RosterAssignmentController extends Controller
             'ExitEarlyMinutes' => $grace->ExitEarlyMinutes, 'ExitLateMinutes' => $grace->ExitLateMinutes];
     }
 
+    private function lockScheduleResources(array $people, array $rooms): void
+    {
+        $people = collect($people)->filter()->unique()->sort()->values()->all();
+        $rooms = collect($rooms)->filter()->unique()->sort()->values()->all();
+        if ($people) DB::table('tblRosterPerson')->whereIn('RosterPersonID', $people)->orderBy('RosterPersonID')->lockForUpdate()->get();
+        if ($rooms) DB::table('tblRosterLocation')->whereIn('RosterLocationID', $rooms)->orderBy('RosterLocationID')->lockForUpdate()->get();
+    }
+
     private function datesFor(Request $request): array
     {
         $mode = $request->input('RepeatMode', 'Once');
@@ -498,38 +517,22 @@ class RosterAssignmentController extends Controller
         return false;
     }
 
-    private function conflictsWithBatch(array $candidate, array $scheduled): bool
-    {
-        [$start, $end] = $this->times($candidate);
-        foreach ($scheduled as $row) {
-            if ($row['RosterPersonID'] !== $candidate['RosterPersonID'] && $row['RosterLocationID'] !== $candidate['RosterLocationID']) continue;
-            [$otherStart, $otherEnd] = $this->times($row);
-            if ($start->lt($otherEnd) && $end->gt($otherStart)) return true;
-        }
-        return false;
-    }
-
-    protected function roomConflicts(array $data, ?int $ignoreId = null, ?string $ignoreSeriesId = null): bool
+    protected function roomConflicts(array $data, ?int $ignoreId = null, ?string $ignoreSeriesId = null, array $scheduled = []): bool
     {
         if ($data['Status'] !== 'Active' || empty($data['RosterLocationID'])) return false;
 
-        [$candidateStart, $candidateEnd] = $this->times($data);
         $existing = DB::table('tblRosterAssignment')
-            ->where('RosterLocationID', $data['RosterLocationID'])
+            ->where(function ($q) use ($data) { $q->where('RosterLocationID', $data['RosterLocationID'])->orWhere('RosterPersonID', $data['RosterPersonID']); })
             ->where('Status', 'Active')
-            ->whereDate('RosterDate', $data['RosterDate'])
+            ->whereBetween('RosterDate', [Carbon::parse($data['RosterDate'])->subDay()->toDateString(), Carbon::parse($data['RosterDate'])->addDay()->toDateString()])
             ->when($ignoreId, fn ($q) => $q->where('RosterAssignmentID', '!=', $ignoreId))
             ->when($ignoreSeriesId, fn ($q) => $q->where(function ($seriesQuery) use ($ignoreSeriesId) {
                 $seriesQuery->whereNull('RosterSeriesID')->orWhere('RosterSeriesID', '!=', $ignoreSeriesId);
             }))
             ->get();
 
-        foreach ($existing as $row) {
-            [$start, $end] = $this->times((array) $row);
-            if ($candidateStart->lt($end) && $candidateEnd->gt($start)) return true;
-        }
-
-        return false;
+        $type = !empty($data['SubjectID']) ? DB::table('tblSubject')->where('SubjectID', $data['SubjectID'])->value('SubjectType') : null;
+        return RoutineSlotGuard::conflicts($data, $existing->concat($scheduled), $type);
     }
 
     private function isAcademicClassType(string $assignmentType): bool

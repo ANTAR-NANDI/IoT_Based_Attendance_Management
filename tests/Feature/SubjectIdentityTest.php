@@ -37,4 +37,31 @@ class SubjectIdentityTest extends TestCase
         $this->check(['DepartmentID' => 1, 'Code' => 'CSE-122'], 1);
         $this->assertTrue(true);
     }
+
+    public function test_database_rejects_duplicate_code_and_section_even_without_section(): void
+    {
+        $migration = require database_path('migrations/2026_12_22_000000_enforce_subject_code_section_uniqueness.php');
+        $migration->up();
+        DB::table('tblSubject')->insert(['SubjectID' => 2, 'DepartmentID' => 2, 'Code' => 'CSE-122', 'SubjectSectionID' => 1]);
+        DB::table('tblSubject')->insert(['SubjectID' => 3, 'DepartmentID' => 2, 'Code' => 'CSE-122', 'SubjectSectionID' => 2]);
+        foreach ([null, 1] as $section) {
+            try {
+                DB::table('tblSubject')->insert(['DepartmentID' => 3, 'Code' => ' cse-122 ', 'SubjectSectionID' => $section]);
+                $this->fail('The unique index should reject the duplicate.');
+            } catch (\Illuminate\Database\QueryException $e) {
+                $this->assertStringContainsString('uq_subject_identity_code_section', $e->getMessage());
+            }
+        }
+        $this->assertSame(3, DB::table('tblSubject')->count());
+        $migration->down();
+    }
+
+    public function test_migration_stops_without_modifying_existing_duplicates(): void
+    {
+        DB::table('tblSubject')->insert(['SubjectID' => 2, 'DepartmentID' => 2, 'Code' => ' cse-122 ', 'SubjectSectionID' => null]);
+        $migration = require database_path('migrations/2026_12_22_000000_enforce_subject_code_section_uniqueness.php');
+        try { $migration->up(); $this->fail('Expected duplicate warning'); }
+        catch (\RuntimeException $e) { $this->assertStringContainsString('Duplicate subject code and section', $e->getMessage()); }
+        $this->assertSame(2, DB::table('tblSubject')->count());
+    }
 }

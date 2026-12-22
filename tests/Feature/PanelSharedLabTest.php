@@ -76,7 +76,24 @@ class PanelSharedLabTest extends TestCase
     public function test_second_faculty_conflict_prevents_both_assignments(): void
     {
         DB::table('tblRosterAssignment')->insert(['RosterDate' => '2026-12-20', 'RosterPersonID' => 2, 'RosterLocationID' => 2, 'Status' => 'Active', 'StartTime' => '09:30', 'EndTime' => '10:30', 'CrossesMidnight' => 0]);
-        $this->submit();
+        try { $this->submit(); $this->fail('Expected locked slot'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
+        $this->assertSame(1, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_panel_can_add_second_teacher_to_an_existing_lab(): void
+    {
+        DB::table('tblRosterAssignment')->insert(['RosterDate' => '2026-12-20', 'RosterPersonID' => 1, 'RosterLocationID' => 1, 'DepartmentID' => 1, 'BatchID' => 1, 'SubjectID' => 1, 'AssignmentType' => 'Class Duty', 'Status' => 'Active', 'StartTime' => '09:00', 'EndTime' => '10:00', 'CrossesMidnight' => 0]);
+        $this->submit(['RosterPersonID' => 2, 'AddSecondFaculty' => '0', 'SecondFacultyID' => null]);
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_panel_rejects_an_overlapping_theory_class(): void
+    {
+        DB::table('tblSubject')->where('SubjectID', 1)->update(['SubjectType' => 'Theory']);
+        DB::table('tblRosterAssignment')->insert(['RosterDate' => '2026-12-20', 'RosterPersonID' => 1, 'RosterLocationID' => 1, 'DepartmentID' => 1, 'BatchID' => 1, 'SubjectID' => 1, 'AssignmentType' => 'Class Duty', 'Status' => 'Active', 'StartTime' => '09:00', 'EndTime' => '10:00', 'CrossesMidnight' => 0]);
+        try { $this->submit(['RosterPersonID' => 2, 'AddSecondFaculty' => '0', 'SecondFacultyID' => null]); $this->fail('Expected locked slot'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
         $this->assertSame(1, DB::table('tblRosterAssignment')->count());
     }
 }

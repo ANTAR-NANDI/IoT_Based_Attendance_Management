@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -47,6 +48,7 @@ class SubjectImportController extends Controller
 
         $imported = 0;
         $updated = 0;
+        try {
         DB::transaction(function () use ($subjects, &$skippedRows, &$imported, &$updated) {
             // Serialize subject imports across departments because the duplicate
             // identity is the subject code and section, regardless of department.
@@ -88,6 +90,12 @@ class SubjectImportController extends Controller
                 $imported++;
             }
         });
+        } catch (QueryException $exception) {
+            if (str_contains($exception->getMessage(), 'uq_subject_identity_code_section')) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['subject_file' => 'A subject with the same code and section was saved while importing. No records from this upload were saved. Please try again.']);
+            }
+            throw $exception;
+        }
 
         sort($skippedRows);
         $message = $imported.' subject(s) added; '.$updated.' updated; '.count($skippedRows).' duplicate row(s) in the file skipped.';

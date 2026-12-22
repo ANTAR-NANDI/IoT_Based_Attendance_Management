@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\DesignationName;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -81,14 +82,14 @@ class DesignationImportController extends Controller
         if (count(array_unique($headers)) !== count($headers) || !in_array('designation name', $headers, true)) throw new \RuntimeException('Use the template header: Designation Name.');
         $nameColumn = array_search('designation name', $headers, true);
         $seen = [];
-        foreach (DB::table('tblDesignation')->pluck('DesignationName') as $name) $seen[mb_strtolower(trim((string) $name))] = true;
+        foreach (DB::table('tblDesignation')->pluck('DesignationName') as $name) $seen[DesignationName::key((string) $name)] = true;
         $result = [];
         foreach ($rows as $line => $row) {
             if ($line === 1 || !array_filter($row, fn ($value) => trim((string) ($value ?? '')) !== '')) continue;
-            $name = trim((string) ($row[$nameColumn] ?? ''));
+            $name = DesignationName::clean((string) ($row[$nameColumn] ?? ''));
             if ($name === '') throw new \RuntimeException("Row {$line}: Designation Name is required.");
             if (mb_strlen($name) > 150) throw new \RuntimeException("Row {$line}: Designation Name must not exceed 150 characters.");
-            $key = mb_strtolower($name);
+            $key = DesignationName::key($name);
             if (isset($seen[$key])) throw new \RuntimeException("Row {$line}: Designation Name '{$name}' already exists or is repeated in this file.");
             $seen[$key] = true;
             $result[] = ['DesignationName' => $name, '_line' => $line];

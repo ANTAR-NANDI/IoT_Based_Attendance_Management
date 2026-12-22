@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\DesignationName;
 use Exception;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class DesignationController extends Controller
 {
@@ -40,9 +43,11 @@ class DesignationController extends Controller
      */
     public function store(Request $request)
     {
+        if (is_string($request->input('strName'))) $request->merge(['strName' => DesignationName::clean($request->input('strName'))]);
         $request->validate([
-            'strName' => 'required',
+            'strName' => 'required|string|max:150',
         ]);
+        $this->ensureUniqueName($request->input('strName'));
 
         try {
             DB::table('tblDesignation')->insert([
@@ -52,6 +57,9 @@ class DesignationController extends Controller
             return redirect()
                 ->route('designations.index')
                 ->with('success', 'Designation Added Successfully');
+        } catch (QueryException $e) {
+            if (str_contains($e->getMessage(), 'uq_designation_normalized_name')) throw ValidationException::withMessages(['strName' => 'This designation name already exists.']);
+            throw $e;
         } catch (Exception $e) {
 
             return back()
@@ -82,9 +90,12 @@ class DesignationController extends Controller
      */
     public function update(Request $request, $id)
     {
+        if (is_string($request->input('strName'))) $request->merge(['strName' => DesignationName::clean($request->input('strName'))]);
         $request->validate([
-            'strName' => 'required'
+            'strName' => 'required|string|max:150'
         ]);
+        DB::table('tblDesignation')->where('DesignationID', $id)->firstOrFail();
+        $this->ensureUniqueName($request->input('strName'), (int) $id);
 
         try {
 
@@ -107,12 +118,23 @@ class DesignationController extends Controller
             return redirect()
                 ->route('designations.index')
                 ->with('success', 'Designation Updated Successfully');
+        } catch (QueryException $e) {
+            if (str_contains($e->getMessage(), 'uq_designation_normalized_name')) throw ValidationException::withMessages(['strName' => 'This designation name already exists.']);
+            throw $e;
         } catch (Exception $e) {
 
             return back()
                 ->withInput()
                 ->with('error', $e->getMessage());
         }
+    }
+
+    private function ensureUniqueName(string $name, ?int $ignoreId = null): void
+    {
+        $key = DesignationName::key($name);
+        $duplicate = DB::table('tblDesignation')->when($ignoreId, fn ($q) => $q->where('DesignationID', '<>', $ignoreId))
+            ->pluck('DesignationName')->contains(fn ($existing) => DesignationName::key((string) $existing) === $key);
+        if ($duplicate) throw ValidationException::withMessages(['strName' => 'This designation name already exists.']);
     }
 
     /**
