@@ -44,5 +44,15 @@ class ClassMonitoringAttendanceTest extends TestCase
         $punches = collect([1 => collect([(object) ['EmployeeID' => 102, 'PunchTime' => '2026-11-26 09:05:00']])]);
         $this->assertSame('Proxy', $controller->statusAt($assignment, $punches, $grace)['Status']);
         $this->assertSame('Holiday', $controller->statusAt($assignment, $punches, $grace, 'Holiday')['Status']);
+        $entryOnly = collect([1 => collect([(object) ['EmployeeID' => 101, 'PunchTime' => '2026-11-26 09:05:00']])]);
+        $result = $controller->statusAt($assignment, $entryOnly, $grace);
+        $this->assertSame('Present', $result['Status']);
+        $this->assertSame('09:05 AM', $result['CheckIn']);
+        $this->assertNull($result['CheckOut']);
+        $this->assertNull($result['ShortMinutes']);
+        $both = collect([1 => collect([(object) ['EmployeeID' => 101, 'PunchTime' => '2026-11-26 09:05:00'], (object) ['EmployeeID' => 101, 'PunchTime' => '2026-11-26 10:00:00']])]);
+        $this->assertSame('10:00 AM', $controller->statusAt($assignment, $both, $grace)['CheckOut']);
+        $assignment->AssignmentType = 'General Duty';
+        $this->assertSame('No Punch-out', $controller->statusAt($assignment, $entryOnly, $grace)['Status']);
     }
 }

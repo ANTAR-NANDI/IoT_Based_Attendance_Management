@@ -50,7 +50,7 @@
                                 <span class="small">{{ $row['SubjectName'] ? $row['SubjectCode'].' - '.$row['SubjectName'] : $row['AssignmentType'] }}</span><br>
                                 <span class="small">{{ $row['SubjectSection'] ? 'Section: '.$row['SubjectSection'] : '' }}{{ $row['AcademicDepartmentName'] ? ' · '.$row['AcademicDepartmentName'] : '' }}<br>{{ $row['BatchName'] ? $row['BatchName'].($row['AcademicSession'] ? ', '.$row['AcademicSession'] : '').($row['AcademicSemester'] ? ', Sem '.$row['AcademicSemester'] : '') : '' }}</span>
                                 <div class="status">{{ $row['Status'] }}{{ (float) $row['ShortMinutes'] >= 5 ? ' · '.number_format((float) $row['ShortMinutes'], 2).' min short' : '' }}</div>
-                                <span class="small">In: {{ $row['CheckIn'] ?? '-' }} · Out: {{ $row['CheckOut'] ?? '-' }}</span>
+                                <span class="small">In: {{ $row['CheckIn'] ?? '-' }} · Out: {{ $row['CheckOut'] ?? ($row['CheckIn'] ? 'No exit punch recorded' : '-') }}</span>
                                 @if($row['EarlyOutMinutes'] !== null)<br><span class="small">Early out: {{ ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)) < 60 ? ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)).' sec' : number_format((float) $row['EarlyOutMinutes'], 2).' min' }}</span>@endif
                                 @if($row['Status'] === 'Proxy' && $row['ActualPerson'])<br><span class="small">Proxy: {{ $row['ActualPerson'] }}</span>@endif
                             </div>

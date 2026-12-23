@@ -57,12 +57,12 @@
                 </td>
                 <td class="p-3">{{ $row['LocationName'] ?? '—' }}<div class="text-xs text-slate-500">{{ $row['DeviceName'] ?? 'No device' }}</div></td>
                 <td class="p-3">{{ $row['Start'] }} – {{ $row['End'] }}</td>
-                <td class="p-3">{{ $row['CheckIn'] ?? '—' }} – {{ $row['CheckOut'] ?? '—' }}</td>
+                <td class="p-3">{{ $row['CheckIn'] ?? '—' }} – {{ $row['CheckOut'] ?? ($row['CheckIn'] ? 'No exit punch recorded' : '—') }}</td>
                 <td class="p-3">{{ $row['Status'] }}
                     @if($row['LateMinutes'] !== null)<div class="text-xs text-red-600">Late {{ $row['LateMinutes'] }} min</div>@endif
                     @if($row['EarlyOutMinutes'] !== null)<div class="text-xs text-red-600">Early out {{ ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)) < 60 ? ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)).' sec' : number_format((float) $row['EarlyOutMinutes'], 2).' min' }}</div>@endif
                 </td>
-                <td class="p-3 font-semibold">{{ number_format((float) $row['ShortMinutes'], 2) }} min</td>
+                <td class="p-3 font-semibold">{{ $row['ShortMinutes'] === null ? 'N/A' : number_format((float) $row['ShortMinutes'], 2).' min' }}</td>
             </tr>
             @empty
             <tr><td colspan="10" class="p-8 text-center text-slate-500">No details for this period.</td></tr>

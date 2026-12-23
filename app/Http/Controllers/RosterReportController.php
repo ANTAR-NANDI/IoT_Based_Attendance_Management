@@ -44,7 +44,7 @@ class RosterReportController extends Controller
                 'RoleName' => $items->first()['RoleName'], 'PersonName' => $items->first()['PersonName'],
                 'Scheduled' => $items->count(), 'Present' => $items->where('Status', 'Present')->count(),
                 'Proxy' => $items->where('Status', 'Proxy')->count(), 'Late' => $items->whereNotNull('LateMinutes')->count(),
-                'EarlyOut' => $items->whereNotNull('EarlyOutMinutes')->count(), 'NoPunchOut' => $items->where('Status', 'No Punch-out')->count(),
+                'EarlyOut' => $items->whereNotNull('EarlyOutMinutes')->count(), 'NoPunchOut' => $items->filter(fn ($row) => $row['CheckIn'] !== null && $row['CheckOut'] === null)->count(),
                 'Absent' => $items->whereIn('Status', ['Absent', 'Late - Absent'])->count(),
                 'ScheduledMinutes' => $items->sum('ScheduledMinutes'), 'ActualMinutes' => $items->sum('ActualMinutes'), 'ShortMinutes' => $items->sum('ShortMinutes'),
             ];
@@ -125,9 +125,9 @@ class RosterReportController extends Controller
             $outs = $personLogs->filter(fn ($log) => Carbon::parse($log->PunchTime)->gt($in) && Carbon::parse($log->PunchTime)->lte($exitClose));
             $out = $outs->isNotEmpty() ? Carbon::parse($outs->last()->PunchTime) : null;
             $result['ActualPerson'] = $candidate['name']; $result['CheckIn'] = $in->format('h:i A'); $result['CheckOut'] = $out?->format('h:i A');
-            $result['Status'] = $candidate['proxy'] ? 'Proxy' : ($out ? 'Present' : 'No Punch-out');
+            $result['Status'] = $candidate['proxy'] ? 'Proxy' : (($out || $a->AssignmentType === 'Class Duty') ? 'Present' : 'No Punch-out');
             $result['ActualMinutes'] = $out ? $in->diffInMinutes($out) : 0;
-            $result['ShortMinutes'] = max(0, $result['ScheduledMinutes'] - $result['ActualMinutes']);
+            $result['ShortMinutes'] = !$out && $a->AssignmentType === 'Class Duty' ? null : max(0, $result['ScheduledMinutes'] - $result['ActualMinutes']);
             // Grace time decides whether a deviation is reported. A punch that
             // falls inside the permitted entry/exit window is still Present,
             // but is not labelled Late or Early out.

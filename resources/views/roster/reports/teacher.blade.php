@@ -72,7 +72,7 @@
                                             <div class="mt-1 text-sm font-medium">Room: {{ $row['LocationName'] ?? '-' }}</div>
                                             <div class="text-xs">{{ $row['BatchName'] ? $row['BatchName'].($row['AcademicSemester'] ? ', Sem '.$row['AcademicSemester'] : '') : '' }}</div>
                                             <div class="mt-3 border-t border-slate-700/30 pt-2 text-sm"><strong>{{ $row['Status'] }}</strong>{{ (float) $row['ShortMinutes'] >= 5 ? ' · '.number_format((float) $row['ShortMinutes'], 2).' min short' : '' }}</div>
-                                            <div class="text-xs">In: {{ $row['CheckIn'] ?? '-' }} · Out: {{ $row['CheckOut'] ?? '-' }}</div>
+                                            <div class="text-xs">In: {{ $row['CheckIn'] ?? '-' }} · Out: {{ $row['CheckOut'] ?? ($row['CheckIn'] ? 'No exit punch recorded' : '-') }}</div>
                                             @if($row['Status'] === 'Holiday')<div class="mt-1 text-xs font-semibold text-violet-900">{{ $row['HolidayName'] }}</div>@endif
                                             @if($row['Status'] === 'Proxy' && $row['ActualPerson'])
                                                 <div class="mt-1 text-xs font-semibold text-amber-900">Proxy: {{ $row['ActualPerson'] }}</div>

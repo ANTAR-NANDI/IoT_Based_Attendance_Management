@@ -64,7 +64,7 @@
                                     <div class="mt-1 text-xs font-semibold text-violet-700">{{ $row['HolidayName'] }}</div>
                                 @endif
                             </td>
-                            <td class="p-4 text-slate-600">{{ $row['LocationName'] ?? '—' }}</td><td class="p-4 text-slate-600">{{ $row['Start'] }} – {{ $row['End'] }}</td><td class="p-4 text-slate-600">{{ $row['CheckIn'] ?? '—' }} – {{ $row['CheckOut'] ?? '—' }}</td><td class="p-4"><span class="rounded-full px-3 py-1 text-xs font-bold {{ $statusClasses }}">{{ $row['Status'] }}</span></td>
+                            <td class="p-4 text-slate-600">{{ $row['LocationName'] ?? '—' }}</td><td class="p-4 text-slate-600">{{ $row['Start'] }} – {{ $row['End'] }}</td><td class="p-4 text-slate-600">{{ $row['CheckIn'] ?? '—' }} – {{ $row['CheckOut'] ?? ($row['CheckIn'] ? 'No exit punch recorded' : '—') }}</td><td class="p-4"><span class="rounded-full px-3 py-1 text-xs font-bold {{ $statusClasses }}">{{ $row['Status'] }}</span></td>
                         </tr>
                     @empty
                         <tr><td colspan="6" class="p-10 text-center text-slate-500">No attendance records were found for this period.</td></tr>

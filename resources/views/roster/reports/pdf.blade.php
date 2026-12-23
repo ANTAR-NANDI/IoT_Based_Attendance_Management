@@ -40,7 +40,7 @@ table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { 
 @else -
 @endif
 </td>
-<td>{{ $row['CheckIn'] ?? '-' }} - {{ $row['CheckOut'] ?? '-' }}</td>
+<td>{{ $row['CheckIn'] ?? '-' }} - {{ $row['CheckOut'] ?? ($row['CheckIn'] ? 'No exit punch recorded' : '-') }}</td>
 <td>{{ $row['Status'] }}
 @if($row['LateMinutes'] !== null)
 <br><span class="small">Late {{ $row['LateMinutes'] }} min</span>
@@ -49,7 +49,7 @@ table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { 
 <br><span class="small">Early out {{ ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)) < 60 ? ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)).' sec' : number_format((float) $row['EarlyOutMinutes'], 2).' min' }}</span>
 @endif
 </td>
-<td>{{ number_format((float) $row['ShortMinutes'], 2) }} min</td>
+<td>{{ $row['ShortMinutes'] === null ? 'N/A' : number_format((float) $row['ShortMinutes'], 2).' min' }}</td>
 </tr>
 @empty
 <tr><td colspan="10">No duties found.</td></tr>
