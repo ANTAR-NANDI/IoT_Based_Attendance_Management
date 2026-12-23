@@ -13,7 +13,7 @@ use Tests\TestCase;
 
 class SetupReadOnlyTest extends TestCase
 {
-    public function test_all_requested_module_mutation_routes_are_blocked_even_for_authorized_users(): void
+    public function test_add_edit_and_import_are_allowed_for_authorized_users_but_delete_is_blocked(): void
     {
         $modules = ['departments', 'designations', 'sessions', 'batches', 'department-sections', 'subject-sections', 'subject-groups', 'subjects', 'roster.people', 'roster.locations'];
         foreach ($modules as $module) {
@@ -22,13 +22,18 @@ class SetupReadOnlyTest extends TestCase
                 $registered = app('router')->getRoutes()->getByName($name);
                 if (!$registered) continue;
                 $this->assertContains('route.permission', $registered->gatherMiddleware(), $name);
-                $this->assertTrue(SetupReadOnly::blocks($name), $name);
+                $this->assertSame($action === 'destroy', SetupReadOnly::blocks($name), $name);
                 $route = (new Route(['POST'], '/test', fn () => 'unused'))->name($name);
                 $request = Request::create('/test', 'POST');
                 $request->setRouteResolver(fn () => $route);
                 $request->setUserResolver(fn () => new class { public function hasPermission($permission) { return true; } });
-                try { app(EnsureRoutePermission::class)->handle($request, fn () => response('allowed')); $this->fail($name.' was allowed'); }
-                catch (HttpException $e) { $this->assertSame(403, $e->getStatusCode(), $name); }
+                if ($action === 'destroy') {
+                    try { app(EnsureRoutePermission::class)->handle($request, fn () => response('allowed')); $this->fail($name.' was allowed'); }
+                    catch (HttpException $e) { $this->assertSame(403, $e->getStatusCode(), $name); }
+                } else {
+                    $response = app(EnsureRoutePermission::class)->handle($request, fn () => response('allowed'));
+                    $this->assertSame(200, $response->getStatusCode(), $name);
+                }
             }
             $this->assertTrue(SetupReadOnly::isIndex($module.'.index'));
             $this->assertFalse(SetupReadOnly::blocks($module.'.index'));
@@ -43,7 +48,7 @@ class SetupReadOnlyTest extends TestCase
         $this->assertFalse(SetupReadOnly::isIndex('semesters.index'));
     }
 
-    public function test_designation_list_is_readable_and_renders_disabled_control_rules(): void
+    public function test_designation_list_enables_add_and_edit_but_keeps_delete_disabled(): void
     {
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
@@ -52,12 +57,28 @@ class SetupReadOnlyTest extends TestCase
         $user = new User(['name' => 'Admin', 'role' => 'superadmin']);
         $user->id = 1;
         $response = $this->actingAs($user)->get(route('designations.index'));
-        $response->assertOk()->assertSee('Professor')->assertSee('This setup is read-only');
+        $response->assertOk()->assertSee('Professor')->assertSee('Deleting records in this setup module is disabled');
         preg_match('/const rules = (.*?);/s', $response->getContent(), $matches);
         $rules = json_decode($matches[1] ?? '', true, 512, JSON_THROW_ON_ERROR);
         $create = collect($rules)->first(fn ($rule) => $rule['uri'] === 'dashboard/designations/create' && in_array('GET', $rule['methods']));
-        $this->assertFalse($create['allowed']);
+        $this->assertTrue($create['allowed']);
+        $edit = collect($rules)->first(fn ($rule) => $rule['uri'] === 'dashboard/designations/{designation}/edit' && in_array('GET', $rule['methods']));
+        $this->assertTrue($edit['allowed']);
+        $delete = collect($rules)->first(fn ($rule) => $rule['uri'] === 'dashboard/designations/{designation}' && in_array('DELETE', $rule['methods']));
+        $this->assertFalse($delete['allowed']);
         $semester = collect($rules)->first(fn ($rule) => $rule['uri'] === 'dashboard/semesters/create' && in_array('GET', $rule['methods']));
         $this->assertTrue($semester['allowed']);
+    }
+
+    public function test_users_without_permission_cannot_add_or_edit(): void
+    {
+        foreach (['departments.store', 'roster.people.update'] as $name) {
+            $route = (new Route(['POST'], '/test', fn () => 'unused'))->name($name);
+            $request = Request::create('/test', 'POST');
+            $request->setRouteResolver(fn () => $route);
+            $request->setUserResolver(fn () => new class { public function hasPermission($permission) { return false; } });
+            try { app(EnsureRoutePermission::class)->handle($request, fn () => response('allowed')); $this->fail($name.' was allowed'); }
+            catch (HttpException $e) { $this->assertSame(403, $e->getStatusCode()); }
+        }
     }
 }

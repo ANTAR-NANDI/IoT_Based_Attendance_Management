@@ -15,12 +15,17 @@ class RosterAssignmentController extends Controller
     {
         $request->validate([
             'month' => ['nullable', 'date_format:Y-m'],
+            'from_date' => ['nullable', 'required_with:to_date', 'date_format:Y-m-d'],
+            'to_date' => ['nullable', 'required_with:from_date', 'date_format:Y-m-d', 'after_or_equal:from_date'],
             'department_id' => ['nullable', 'integer', 'exists:tblDepartment,DepartmentID'],
             'faculty_id' => ['nullable', 'integer', 'exists:tblRosterPerson,RosterPersonID'],
+            'subject_id' => ['nullable', 'integer', 'exists:tblSubject,SubjectID'],
             'level' => ['nullable', 'string', 'max:100', 'required_with:term'],
             'term' => ['nullable', 'string', 'max:100'],
         ]);
-        $month = $request->input('month', now()->format('Y-m'));
+        $month = $request->filled('month') ? $request->input('month') : now()->format('Y-m');
+        $fromDate = $request->filled('from_date') ? $request->input('from_date') : Carbon::parse($month.'-01')->startOfMonth()->toDateString();
+        $toDate = $request->filled('to_date') ? $request->input('to_date') : Carbon::parse($month.'-01')->endOfMonth()->toDateString();
         $academicOptions = DB::table('tblRosterAssignment')->whereNotNull('DepartmentID')->whereNotNull('Remarks')
             ->select('DepartmentID', 'Remarks')->distinct()->get()->map(function ($row) {
                 $parts = collect(explode(' | ', $row->Remarks));
@@ -32,20 +37,26 @@ class RosterAssignmentController extends Controller
         $faculties = DB::table('tblRosterPerson')->where(function ($query) {
             $query->where('CampusRole', '!=', 'Student')->orWhereNull('CampusRole');
         })->orderBy('PersonName')->orderBy('RosterPersonID')->get(['RosterPersonID', 'PersonName', 'EmployeeCode', 'Status']);
+        $subjects = DB::table('tblSubject as subject')
+            ->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')
+            ->leftJoin('tblDepartment as department', 'subject.DepartmentID', '=', 'department.DepartmentID')
+            ->orderBy('subject.Code')->orderBy('section.SubjectSectionName')->orderBy('subject.SubjectID')
+            ->get(['subject.SubjectID', 'subject.Code', 'subject.SubjectName', 'section.SubjectSectionName', 'department.DepartmentName']);
         $query = $this->baseQuery()
-            ->whereBetween('ra.RosterDate', [Carbon::parse($month.'-01')->startOfMonth()->toDateString(), Carbon::parse($month.'-01')->endOfMonth()->toDateString()]);
+            ->whereBetween('ra.RosterDate', [$fromDate, $toDate]);
         if ($request->filled('department_id')) $query->where('ra.DepartmentID', $request->department_id);
         if ($request->filled('faculty_id')) $query->where('ra.RosterPersonID', $request->faculty_id);
+        if ($request->filled('subject_id')) $query->where('ra.SubjectID', $request->subject_id);
         if ($request->filled('level')) {
             if (!$request->filled('department_id')) throw \Illuminate\Validation\ValidationException::withMessages(['department_id' => 'Select a department before selecting a level.']);
             $query->whereRaw("LOCATE(?, CONCAT(' | ', COALESCE(ra.Remarks, ''), ' | ')) > 0", [' | Level '.$request->level.' | ']);
         }
         if ($request->filled('term')) $query->whereRaw("LOCATE(?, CONCAT(' | ', COALESCE(ra.Remarks, ''), ' | ')) > 0", [' | Term '.$request->term.' | ']);
         $assignments = $query
-            ->orderBy('ra.RosterDate')->orderBy('ra.StartTime')
+            ->orderByDesc('ra.RosterDate')->orderByDesc('ra.StartTime')->orderByDesc('ra.RosterAssignmentID')
             ->paginate(50)
             ->withQueryString();
-        return view('roster.assignments.index', compact('assignments', 'month', 'departments', 'academicOptions', 'faculties'));
+        return view('roster.assignments.index', compact('assignments', 'fromDate', 'toDate', 'departments', 'academicOptions', 'faculties', 'subjects'));
     }
 
     public function create()

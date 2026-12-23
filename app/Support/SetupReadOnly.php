@@ -10,13 +10,11 @@ class SetupReadOnly
         'subjects', 'roster.people', 'roster.locations',
     ];
 
-    /** These modules remain readable, but all users are blocked from writes. */
+    /** Adding and editing are permitted by role; deletion remains disabled. */
     public static function blocks(string $route): bool
     {
         foreach (self::MODULES as $module) {
-            foreach (['create', 'store', 'edit', 'update', 'destroy', 'import.create', 'import.store'] as $action) {
-                if ($route === $module.'.'.$action) return true;
-            }
+            if ($route === $module.'.destroy') return true;
         }
         return false;
     }
