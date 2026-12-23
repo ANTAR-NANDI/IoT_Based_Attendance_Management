@@ -76,7 +76,6 @@ class RoutineBulkUpdateController extends Controller
             if ($current->count() !== count($ids)) throw ValidationException::withMessages(['selected_json' => 'Some selected routines no longer exist. Refresh and select them again.']);
             $initialById = $initial->keyBy('RosterAssignmentID');
             $currentById = $current->keyBy('RosterAssignmentID');
-            $subjectTypes = DB::table('tblSubject')->whereIn('SubjectID', $current->pluck('SubjectID')->filter()->unique())->pluck('SubjectType', 'SubjectID');
             $plans = [];
             foreach ($current as $row) {
                 $snapshot = $snapshots[(string) $row->RosterAssignmentID]['snapshot'];
@@ -102,7 +101,6 @@ class RoutineBulkUpdateController extends Controller
                 $plan['_changed'] = (string) $row->RosterPersonID !== (string) $plan['RosterPersonID']
                     || Carbon::parse($row->StartTime)->format('H:i:s') !== Carbon::parse($plan['StartTime'])->format('H:i:s')
                     || Carbon::parse($row->EndTime)->format('H:i:s') !== Carbon::parse($plan['EndTime'])->format('H:i:s');
-                $plan['_subject_type'] = $subjectTypes[$row->SubjectID] ?? null;
                 $plans[] = $plan;
             }
             $existing = DB::table('tblRosterAssignment')->where('Status', 'Active')
@@ -124,8 +122,8 @@ class RoutineBulkUpdateController extends Controller
                     $date = $day->copy()->addDays($offset)->toDateString();
                     $otherRows = $otherRows->concat($existing->get($date, collect()))->concat($plannedByDate->get($date, collect())->filter(fn ($other) => $other['RosterAssignmentID'] != $plan['RosterAssignmentID']));
                 }
-                if (RoutineSlotGuard::conflicts($plan, $otherRows, $plan['_subject_type']) || $this->legacyTeacherConflict($plan, $people[$plan['RosterPersonID']]->SourceTeacherID ?? null)) {
-                    throw ValidationException::withMessages(['selected_json' => "Time slot is locked for routine #{$plan['RosterAssignmentID']} on {$plan['RosterDate']}. Check faculty, room and shared lab schedules; nothing was updated."]);
+                if (RoutineSlotGuard::conflicts($plan, $otherRows) || $this->legacyTeacherConflict($plan, $people[$plan['RosterPersonID']]->SourceTeacherID ?? null)) {
+                    throw ValidationException::withMessages(['selected_json' => "Time slot is locked for routine #{$plan['RosterAssignmentID']} on {$plan['RosterDate']}. Check faculty, room and shared class schedules; nothing was updated."]);
                 }
             }
             $changes = [];

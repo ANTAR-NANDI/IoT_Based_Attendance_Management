@@ -366,7 +366,7 @@ class RoutineImportController extends Controller
                         'AcademicSectionID' => $routine['section']?->AcademicSectionID, 'SubjectGroupID' => $routine['group']?->SubjectGroupID,
                         'StartTime' => $routine['start'], 'EndTime' => $routine['end'], 'CrossesMidnight' => false,
                         'AssignmentType' => 'Class Duty', 'Status' => $possible->first()?->Status ?? 'Active',
-                        '_subject_type' => $routine['subject']->SubjectType ?? null, '_line' => $routine['line'],
+                        '_line' => $routine['line'],
                     ];
                 }
             }
@@ -386,8 +386,8 @@ class RoutineImportController extends Controller
                     $otherRows = $otherRows->concat($existingByDate->get($key, collect()))
                         ->concat($plannedByDate->get($key, collect())->filter(fn ($other) => $other !== $candidate));
                 }
-                if (RoutineSlotGuard::conflicts($candidate, $otherRows, $candidate['_subject_type'])) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$candidate['_line']}: Time slot is locked on {$candidate['RosterDate']}. The teacher or room is already booked; only two teachers may share an identical lab class. No routines were imported."]);
+                if (RoutineSlotGuard::conflicts($candidate, $otherRows)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$candidate['_line']}: Time slot is locked on {$candidate['RosterDate']}. The teacher or room is already booked; only two teachers may share an identical class. No routines were imported."]);
                 }
             }
             if (!empty($input['BatchID']) && !empty($input['SessionID']) && !empty($input['SemesterID'])) DB::table('tblBatchAcademicSetup')->updateOrInsert(

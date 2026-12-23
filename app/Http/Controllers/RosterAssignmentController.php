@@ -82,7 +82,7 @@ class RosterAssignmentController extends Controller
                 foreach ($rows as $row) {
                     $candidate = $row + ['RosterDate' => $date];
                     if ($this->conflicts($candidate) || $this->roomConflicts($candidate, null, null, $scheduled)) {
-                        throw \Illuminate\Validation\ValidationException::withMessages(['RoutineRows' => "Time slot is locked on {$date}. The teacher or room is already booked; only two teachers may share an identical lab class."]);
+                        throw \Illuminate\Validation\ValidationException::withMessages(['RoutineRows' => "Time slot is locked on {$date}. The teacher or room is already booked; only two teachers may share an identical class."]);
                     }
                     $scheduled[] = $candidate;
                 }
@@ -112,9 +112,8 @@ class RosterAssignmentController extends Controller
         ]);
         $secondFaculty = $request->boolean('AddSecondFaculty') ? $request->input('SecondFacultyID') : null;
         if ($secondFaculty) {
-            $subjectType = DB::table('tblSubject')->where('SubjectID', $request->input('SubjectID'))->value('SubjectType');
-            if ($request->input('AssignmentType') !== 'Class Duty' || !preg_match('/\blab(?:oratory)?\b/i', (string) $subjectType)) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['SecondFacultyID' => 'A second faculty can only be added to a regular lab class.']);
+            if ($request->input('AssignmentType') !== 'Class Duty') {
+                throw \Illuminate\Validation\ValidationException::withMessages(['SecondFacultyID' => 'A second faculty can only be added to a regular class.']);
             }
         }
         $data = $this->assignmentData($request);
@@ -550,8 +549,7 @@ class RosterAssignmentController extends Controller
             }))
             ->get();
 
-        $type = !empty($data['SubjectID']) ? DB::table('tblSubject')->where('SubjectID', $data['SubjectID'])->value('SubjectType') : null;
-        return RoutineSlotGuard::conflicts($data, $existing->concat($scheduled), $type);
+        return RoutineSlotGuard::conflicts($data, $existing->concat($scheduled));
     }
 
     private function isAcademicClassType(string $assignmentType): bool

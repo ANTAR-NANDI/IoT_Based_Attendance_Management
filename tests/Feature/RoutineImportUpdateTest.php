@@ -137,12 +137,26 @@ class RoutineImportUpdateTest extends TestCase
         $this->assertSame(2, DB::table('tblRosterAssignment')->count());
     }
 
-    public function test_theory_cannot_share_a_room_at_the_same_time(): void
+    public function test_two_teachers_can_share_the_same_theory_class(): void
     {
         DB::table('tblSubject')->where('SubjectID', 1)->update(['SubjectType' => 'Theory']);
-        try { $this->import("Monday,09:00,10:00,CSE101,A,T1,101,1\nMonday,09:00,10:00,CSE101,A,T2,101,1\n"); $this->fail('Expected locked slot'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
-        $this->assertSame(0, DB::table('tblRosterAssignment')->count());
+        $this->import("Monday,09:00,10:00,CSE101,A,T1,101,1\nMonday,09:00,10:00,CSE101,A,T2,101,1\n");
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_two_teachers_can_share_when_subject_type_is_empty(): void
+    {
+        DB::table('tblSubject')->where('SubjectID', 1)->update(['SubjectType' => null]);
+        $this->import("Monday,09:00,10:00,CSE101,A,T1,101,1\nMonday,09:00,10:00,CSE101,A,T2,101,1\n");
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_two_teacher_sunday_class_imports_for_the_users_date_range_even_if_theory(): void
+    {
+        DB::table('tblSubject')->where('SubjectID', 1)->update(['SubjectType' => 'Theory']);
+        $this->import("Sunday,13:00,15:00,CSE101,A,T1,101,1\nSunday,13:00,15:00,CSE101,A,T2,101,1\n", true, '2026-10-04', '2027-02-10');
+        $this->assertSame(38, DB::table('tblRosterAssignment')->count());
+        $this->assertSame(2, DB::table('tblRosterAssignment')->where('RosterDate', '2026-10-04')->count());
     }
 
     public function test_third_lab_teacher_is_rejected(): void

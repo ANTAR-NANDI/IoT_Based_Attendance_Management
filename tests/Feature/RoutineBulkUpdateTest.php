@@ -129,6 +129,16 @@ class RoutineBulkUpdateTest extends TestCase
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => 106, 'RosterPersonID' => 3]);
     }
 
+    public function test_faculty_in_a_shared_theory_class_can_be_reassigned(): void
+    {
+        DB::table('tblSubject')->where('SubjectID', 1)->update(['SubjectType' => 'Theory']);
+        DB::table('tblRosterPerson')->insert(['RosterPersonID' => 5, 'PersonName' => 'Teacher Five', 'EmployeeCode' => 'T5', 'CampusRole' => 'Faculty', 'Status' => 1]);
+        DB::table('tblRosterAssignment')->insert(['RosterAssignmentID' => 106, 'RosterDate' => '2026-12-20', 'RosterPersonID' => 3, 'SubjectID' => 1, 'RosterLocationID' => 1, 'DepartmentID' => 1, 'BatchID' => 1, 'StartTime' => '09:00:00', 'EndTime' => '10:00:00', 'CrossesMidnight' => 0, 'Status' => 'Active', 'AssignmentType' => 'Class Duty', 'RosterSeriesID' => 'other-class', 'updated_at' => '2026-12-01 12:00:00']);
+        app(RoutineBulkUpdateController::class)->update($this->request(['selected_json' => $this->selection([101]), 'new_faculty_id' => 5]));
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => 101, 'RosterPersonID' => 5]);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => 106, 'RosterPersonID' => 3]);
+    }
+
     public function test_faculty_conflict_rolls_back_all_selected_rows(): void
     {
         try { app(RoutineBulkUpdateController::class)->update($this->request(['selected_json' => $this->selection([101, 102]), 'new_faculty_id' => 2])); $this->fail('Expected locked slot'); }

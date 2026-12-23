@@ -66,11 +66,11 @@ class PanelSharedLabTest extends TestCase
         $this->assertSame(0, DB::table('tblRosterAssignment')->count());
     }
 
-    public function test_second_faculty_is_not_allowed_for_theory(): void
+    public function test_second_faculty_is_allowed_for_theory(): void
     {
         DB::table('tblSubject')->where('SubjectID', 1)->update(['SubjectType' => 'Theory']);
-        $this->expectException(ValidationException::class);
         $this->submit();
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
     }
 
     public function test_second_faculty_conflict_prevents_both_assignments(): void
@@ -88,13 +88,12 @@ class PanelSharedLabTest extends TestCase
         $this->assertSame(2, DB::table('tblRosterAssignment')->count());
     }
 
-    public function test_panel_rejects_an_overlapping_theory_class(): void
+    public function test_panel_allows_a_second_teacher_for_the_same_theory_class(): void
     {
         DB::table('tblSubject')->where('SubjectID', 1)->update(['SubjectType' => 'Theory']);
         DB::table('tblRosterAssignment')->insert(['RosterDate' => '2026-12-20', 'RosterPersonID' => 1, 'RosterLocationID' => 1, 'DepartmentID' => 1, 'BatchID' => 1, 'SubjectID' => 1, 'AssignmentType' => 'Class Duty', 'Status' => 'Active', 'StartTime' => '09:00', 'EndTime' => '10:00', 'CrossesMidnight' => 0]);
-        try { $this->submit(['RosterPersonID' => 2, 'AddSecondFaculty' => '0', 'SecondFacultyID' => null]); $this->fail('Expected locked slot'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
-        $this->assertSame(1, DB::table('tblRosterAssignment')->count());
+        $this->submit(['RosterPersonID' => 2, 'AddSecondFaculty' => '0', 'SecondFacultyID' => null]);
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
     }
 
     public function test_mixed_series_cannot_be_recreated_by_the_old_edit_form(): void

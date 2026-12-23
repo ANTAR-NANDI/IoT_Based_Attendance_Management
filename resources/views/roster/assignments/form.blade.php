@@ -40,7 +40,7 @@
                         <label>Subject</label>
                         <select id="subject-id" name="SubjectID" class="select2-subject mt-1 w-full rounded border p-2" disabled>
                             <option value="">Search subject by code or name</option>
-                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" data-subject-type="{{ strtolower(trim($subject->SubjectType ?? 'Theory')) }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }} · {{ $subject->SubjectDepartmentName }}</option>@endforeach
+                            @foreach($subjects as $subject)<option value="{{ $subject->SubjectID }}" data-department-id="{{ $subject->DepartmentID }}" @selected(old('SubjectID',$assignment?->SubjectID) == $subject->SubjectID)>{{ $subject->Code }} — {{ $subject->SubjectName }} · {{ $subject->SubjectSectionName }} · {{ $subject->SubjectDepartmentName }}</option>@endforeach
                         </select>
                     </div>
                 </div>
@@ -52,7 +52,7 @@
             <div><label>Faculty 1 *</label><select required id="roster-person-id" name="RosterPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('RosterPersonID',$assignment?->RosterPersonID) == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select></div>
             <div><label>Planned proxy faculty</label><select name="ProxyPersonID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search proxy faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('ProxyPersonID',$assignment?->ProxyPersonID) == $person->RosterPersonID)>{{ $person->PersonName }}</option>@endforeach</select></div>
             @if(!$assignment)
-            <div id="second-faculty-toggle" class="hidden md:col-span-2"><label><input type="checkbox" id="add-second-faculty" name="AddSecondFaculty" value="1" @checked(old('AddSecondFaculty'))> Add Faculty 2 for this lab class</label></div>
+            <div id="second-faculty-toggle" class="hidden md:col-span-2"><label><input type="checkbox" id="add-second-faculty" name="AddSecondFaculty" value="1" @checked(old('AddSecondFaculty'))> Add Faculty 2 for this class</label></div>
             <div id="second-faculty-section" class="hidden"><label>Faculty 2 *</label><select id="second-faculty-id" name="SecondFacultyID" class="select2-teacher mt-1 w-full rounded border p-2"><option value="">Search faculty by name</option>@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected(old('SecondFacultyID') == $person->RosterPersonID)>{{ $person->PersonName }} — {{ $person->RoleName }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">Each faculty gets a separate attendance record for the same class.</p></div>
             @endif
             <div id="shift-section"><label>Shift template (General / Other / Security)</label><select name="RosterShiftID" class="mt-1 w-full rounded border p-2"><option value="">Select a shift template</option>@foreach($shifts as $shift)<option value="{{ $shift->RosterShiftID }}" @selected(old('RosterShiftID',$assignment?->RosterShiftID) == $shift->RosterShiftID)>{{ $shift->ShiftName }}</option>@endforeach</select></div>
@@ -123,7 +123,7 @@
     function updateLabGroupFields() {
         const selectedSubject = subjectSelect.selectedOptions[0];
         if (secondFacultyToggle) {
-            const eligible = assignmentType.value === 'Class Duty' && /\blab(?:oratory)?\b/i.test(selectedSubject?.dataset.subjectType || '');
+            const eligible = assignmentType.value === 'Class Duty' && Boolean(selectedSubject?.value);
             secondFacultyToggle.classList.toggle('hidden', !eligible);
             if (!eligible) addSecondFaculty.checked = false;
             const enabled = eligible && addSecondFaculty.checked;
