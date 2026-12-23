@@ -40,11 +40,11 @@ class RoutineImportUpdateTest extends TestCase
         return DB::table('tblRosterAssignment')->insertGetId(array_replace(['RosterSeriesID' => 'old-series', 'RosterDate' => '2026-12-21', 'RosterPersonID' => 1, 'ProxyPersonID' => 2, 'RosterLocationID' => 1, 'DeviceID' => 1, 'AssignmentType' => 'Class Duty', 'DepartmentID' => 1, 'SubjectID' => 1, 'StartTime' => '09:00:00', 'EndTime' => '10:00:00', 'Status' => 'Active', 'Remarks' => 'old'], $changes));
     }
 
-    private function import(string $lines, bool $canEdit = true): void
+    private function import(string $lines, bool $canEdit = true, string $startDate = '2026-12-21', string $endDate = '2026-12-21'): void
     {
         $csv = "Day,In Time,Out Time,Subject Code,Subject Section,Teacher Code,Room Number,Room ID\n".$lines;
         $file = UploadedFile::fake()->createWithContent('routine.csv', $csv);
-        $request = Request::create('/', 'POST', ['DepartmentID' => 1, 'StartDate' => '2026-12-21', 'EndDate' => '2026-12-21'], [], ['routine_file' => $file]);
+        $request = Request::create('/', 'POST', ['DepartmentID' => 1, 'StartDate' => $startDate, 'EndDate' => $endDate], [], ['routine_file' => $file]);
         $request->setUserResolver(fn () => new class($canEdit) {
             public function __construct(private bool $canEdit) {}
             public function hasPermission($key) { return $key !== 'routine.edit' || $this->canEdit; }
@@ -52,12 +52,13 @@ class RoutineImportUpdateTest extends TestCase
         app(RoutineImportController::class)->store($request);
     }
 
-    public function test_changed_time_updates_existing_row_and_adds_other_teacher(): void
+    public function test_different_time_creates_new_classes_without_moving_existing_class(): void
     {
         $id = $this->oldAssignment();
         $this->import("Monday,10:30,11:30,CSE101,A,T1,101,1\nMonday,10:30,11:30,CSE101,A,T2,101,1\n");
-        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
-        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $id, 'RosterPersonID' => 1, 'StartTime' => '10:30', 'EndTime' => '11:30', 'ProxyPersonID' => 2, 'RosterSeriesID' => 'old-series', 'Remarks' => 'old']);
+        $this->assertSame(3, DB::table('tblRosterAssignment')->count());
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $id, 'RosterPersonID' => 1, 'StartTime' => '09:00:00', 'EndTime' => '10:00:00', 'ProxyPersonID' => 2, 'RosterSeriesID' => 'old-series', 'Remarks' => 'old']);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '10:30', 'RosterLocationID' => 1]);
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 2, 'StartTime' => '10:30', 'RosterLocationID' => 1]);
     }
 
@@ -73,19 +74,19 @@ class RoutineImportUpdateTest extends TestCase
     public function test_ambiguous_existing_matches_abort_the_whole_import(): void
     {
         $this->oldAssignment();
-        $this->oldAssignment(['StartTime' => '12:00:00', 'EndTime' => '13:00:00']);
-        try { $this->import("Monday,10:30,11:30,CSE101,A,T1,101,1\nMonday,10:30,11:30,CSE101,A,T2,101,1\n"); $this->fail('Expected ambiguity'); }
+        $this->oldAssignment();
+        try { $this->import("Monday,09:00,10:00,CSE101,A,T1,101,1\nMonday,09:00,10:00,CSE101,A,T2,101,1\n"); $this->fail('Expected ambiguity'); }
         catch (ValidationException $e) { $this->assertStringContainsString('multiple existing classes', $e->getMessage()); }
         $this->assertSame(2, DB::table('tblRosterAssignment')->count());
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '09:00:00']);
     }
 
-    public function test_updating_requires_edit_permission(): void
+    public function test_exact_reimport_is_unchanged_and_does_not_require_edit_permission(): void
     {
         $this->oldAssignment();
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Routine Edit permission');
-        $this->import("Monday,10:30,11:30,CSE101,A,T1,101,1\n", false);
+        $this->import("Monday,09:00,10:00,CSE101,A,T1,101,1\n", false);
+        $this->assertSame(1, DB::table('tblRosterAssignment')->count());
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '09:00:00', 'Remarks' => 'old']);
     }
 
     public function test_existing_different_batch_is_not_overwritten(): void
@@ -103,11 +104,14 @@ class RoutineImportUpdateTest extends TestCase
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '09:00']);
     }
 
-    public function test_repeated_same_class_at_different_times_in_one_file_is_rejected(): void
+    public function test_same_teacher_subject_room_on_same_day_at_distinct_times_is_allowed_and_idempotent(): void
     {
-        try { $this->import("Monday,09:00,10:00,CSE101,A,T1,101,1\nMonday,10:30,11:30,CSE101,A,T1,101,1\n"); $this->fail('Expected duplicate file rows'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('repeated', $e->getMessage()); }
-        $this->assertSame(0, DB::table('tblRosterAssignment')->count());
+        $lines = "Monday,09:00,10:00,CSE101,A,T1,101,1\nMonday,10:30,11:30,CSE101,A,T1,101,1\n";
+        $this->import($lines);
+        $this->import($lines);
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '09:00']);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '10:30']);
     }
 
     public function test_update_cannot_collide_with_another_batch(): void
@@ -157,12 +161,13 @@ class RoutineImportUpdateTest extends TestCase
         $this->assertSame(1, DB::table('tblRosterAssignment')->count());
     }
 
-    public function test_two_existing_lab_teachers_can_move_together(): void
+    public function test_different_time_does_not_silently_move_existing_lab_teachers(): void
     {
         $this->oldAssignment();
         $this->oldAssignment(['RosterPersonID' => 2, 'ProxyPersonID' => null, 'RosterSeriesID' => 'other-series']);
         $this->import("Monday,10:30,11:30,CSE101,A,T1,101,1\nMonday,10:30,11:30,CSE101,A,T2,101,1\n");
         $this->assertSame(2, DB::table('tblRosterAssignment')->where('StartTime', '10:30')->count());
+        $this->assertSame(2, DB::table('tblRosterAssignment')->where('StartTime', '09:00:00')->count());
     }
 
     public function test_existing_class_room_is_not_overridden_by_import(): void
@@ -173,5 +178,48 @@ class RoutineImportUpdateTest extends TestCase
         catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'RosterLocationID' => 1, 'StartTime' => '09:00:00']);
         $this->assertSame(1, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_overlapping_times_for_same_teacher_are_rejected_atomically(): void
+    {
+        try { $this->import("Monday,09:00,10:30,CSE101,A,T1,101,1\nMonday,10:00,11:30,CSE101,A,T1,101,1\n"); $this->fail('Expected locked slot'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
+        $this->assertSame(0, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_two_classes_with_one_existing_match_work_in_either_order(): void
+    {
+        $this->oldAssignment();
+        $this->import("Monday,10:30,11:30,CSE101,A,T1,101,1\nMonday,09:00,10:00,CSE101,A,T1,101,1\n");
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '09:00:00', 'Remarks' => 'old']);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '10:30']);
+    }
+
+    public function test_overlapping_seconds_are_not_treated_as_an_exact_match(): void
+    {
+        $this->oldAssignment(['StartTime' => '09:00:30']);
+        try { $this->import("Monday,09:00,10:00,CSE101,A,T1,101,1\n"); $this->fail('Expected overlapping slot'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
+        $this->assertDatabaseHas('tblRosterAssignment', ['StartTime' => '09:00:30']);
+        $this->assertSame(1, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_two_non_overlapping_shared_labs_import_throughout_the_requested_date_range(): void
+    {
+        $lines = "Tuesday,09:00,12:00,CSE101,A,T1,101,1\nTuesday,09:00,12:00,CSE101,A,T2,101,1\nTuesday,12:01,15:00,CSE101,A,T1,101,1\nTuesday,12:01,15:00,CSE101,A,T3,101,1\n";
+        $this->import($lines, true, '2026-10-04', '2027-02-10');
+        $this->assertSame(76, DB::table('tblRosterAssignment')->count());
+        $this->import($lines, true, '2026-10-04', '2027-02-10');
+        $this->assertSame(76, DB::table('tblRosterAssignment')->count());
+        $this->assertSame(4, DB::table('tblRosterAssignment')->where('RosterDate', '2026-10-06')->count());
+    }
+
+    public function test_different_subjects_in_the_same_room_and_time_remain_a_conflict(): void
+    {
+        DB::table('tblSubject')->insert(['SubjectID' => 2, 'Code' => 'CSE102', 'SubjectSectionID' => 1, 'SubjectType' => 'Lab']);
+        try { $this->import("Monday,09:00,12:00,CSE101,A,T1,101,1\nMonday,09:00,12:00,CSE102,A,T2,101,1\n"); $this->fail('Expected room conflict'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
+        $this->assertSame(0, DB::table('tblRosterAssignment')->count());
     }
 }

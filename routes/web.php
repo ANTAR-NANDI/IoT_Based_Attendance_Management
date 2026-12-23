@@ -123,6 +123,8 @@ Route::middleware('auth')->group(function () {
     Route::resource('dashboard/roster/shifts', RosterShiftController::class)->except('show', 'destroy')->names('roster.shifts');
     Route::get('dashboard/roster/settings', [RosterSettingController::class, 'edit'])->name('roster.settings.edit');
     Route::put('dashboard/roster/settings', [RosterSettingController::class, 'update'])->name('roster.settings.update');
+    Route::get('dashboard/roster/assignments/bulk-edit', [\App\Http\Controllers\RoutineBulkUpdateController::class, 'edit'])->name('roster.assignments.bulk.edit');
+    Route::put('dashboard/roster/assignments/bulk-edit', [\App\Http\Controllers\RoutineBulkUpdateController::class, 'update'])->name('roster.assignments.bulk.update');
     Route::resource('dashboard/roster/assignments', RosterAssignmentController::class)->except('show')->names('roster.assignments');
     Route::get('dashboard/makeup-classes/import', [\App\Http\Controllers\MakeupClassImportController::class, 'create'])->name('makeup-classes.import.create');
     Route::get('dashboard/makeup-classes/import/template', [\App\Http\Controllers\MakeupClassImportController::class, 'template'])->name('makeup-classes.import.template');

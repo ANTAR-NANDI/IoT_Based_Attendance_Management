@@ -304,7 +304,7 @@ class RoutineImportController extends Controller
 
         $settings = DB::table('tblRosterSetting')->where('id', 1)->firstOrFail();
         try {
-        $counts = DB::transaction(function () use ($routines, $input, $settings, $request) {
+        $counts = DB::transaction(function () use ($routines, $input, $settings) {
             // Lock teachers in a stable order so concurrent imports for
             // different batches cannot both insert the same teacher's class.
             $teacherIds = collect($routines)->map(fn ($routine) => $routine['teacher']->RosterPersonID)->unique()->sort()->values()->all();
@@ -318,10 +318,10 @@ class RoutineImportController extends Controller
             $planned = [];
             foreach ($routines as $routine) {
                 foreach ($this->occurrences($input['StartDate'], $input['EndDate'], $routine['weekday']) as $date) {
-                    $fingerprint = json_encode([$date, $routine['teacher']->RosterPersonID, $routine['subject']->SubjectID, $routine['room']->RosterLocationID, $input['DepartmentID'], $input['BatchID'], $routine['section']?->AcademicSectionID, $routine['group']?->SubjectGroupID]);
+                    $fingerprint = json_encode([$date, $routine['teacher']->RosterPersonID, $routine['subject']->SubjectID, $routine['room']->RosterLocationID, $input['DepartmentID'], $input['BatchID'], $routine['section']?->AcademicSectionID, $routine['group']?->SubjectGroupID, $routine['start'], $routine['end']]);
                     if (isset($seen[$fingerprint])) {
                         throw \Illuminate\Validation\ValidationException::withMessages([
-                            'routine_file' => "Row {$routine['line']}: this teacher, subject and room are repeated for the same class on {$date}. No routines were imported.",
+                            'routine_file' => "Row {$routine['line']}: this teacher, subject, room and time are repeated for the same class on {$date}. No routines were imported.",
                         ]);
                     }
                     $seen[$fingerprint] = true;
@@ -336,8 +336,10 @@ class RoutineImportController extends Controller
                         ->where('AcademicSectionID', $routine['section']?->AcademicSectionID)->where('SubjectGroupID', $routine['group']?->SubjectGroupID)
                         ->where('AssignmentType', 'Class Duty')->where('Status', '<>', 'Cancelled')->lockForUpdate()->get();
                     $sameRoom = $candidates->where('RosterLocationID', $routine['room']->RosterLocationID);
-                    $exact = $sameRoom->filter(fn ($row) => substr((string) $row->StartTime, 0, 5) === $routine['start'] && substr((string) $row->EndTime, 0, 5) === $routine['end']);
-                    $possible = $exact->isNotEmpty() ? $exact : $sameRoom;
+                    $exact = $sameRoom->filter(fn ($row) => Carbon::parse($row->StartTime)->format('H:i:s') === $routine['start'].':00' && Carbon::parse($row->EndTime)->format('H:i:s') === $routine['end'].':00');
+                    // Time is part of a class's identity. A different time may
+                    // be another class, so never move an existing row by guess.
+                    $possible = $exact;
                     if ($possible->count() > 1) {
                         throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$routine['line']}: multiple existing classes could match on {$date}. Resolve the ambiguity before importing. No routines were imported."]);
                     }
@@ -368,11 +370,8 @@ class RoutineImportController extends Controller
                     ];
                 }
             }
-            if ($seenAssignments && !$request->user()->hasPermission('routine.edit')) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => 'Routine Edit permission is required to update existing classes. No routines were imported.']);
-            }
             // Compare the final planned state with unchanged bookings. Excluding
-            // all rows being updated also permits both lab teachers to move together.
+            // exact existing rows avoids treating an unchanged row as a conflict.
             $existingByDate = DB::table('tblRosterAssignment')->where('Status', 'Active')
                 ->whereBetween('RosterDate', [Carbon::parse($input['StartDate'])->subDay()->toDateString(), Carbon::parse($input['EndDate'])->addDay()->toDateString()])
                 ->where(function ($q) use ($teacherIds, $roomIds) { $q->whereIn('RosterPersonID', $teacherIds)->orWhereIn('RosterLocationID', $roomIds); })
@@ -397,17 +396,14 @@ class RoutineImportController extends Controller
             );
             $batch = [];
             $added = 0;
-            $updated = 0;
+            $unchanged = 0;
             foreach ($routines as $routine) {
                 $seriesId = (string) Str::uuid();
                 foreach ($this->occurrences($input['StartDate'], $input['EndDate'], $routine['weekday']) as $date) {
-                    $fingerprint = json_encode([$date, $routine['teacher']->RosterPersonID, $routine['subject']->SubjectID, $routine['room']->RosterLocationID, $input['DepartmentID'], $input['BatchID'], $routine['section']?->AcademicSectionID, $routine['group']?->SubjectGroupID]);
+                    $fingerprint = json_encode([$date, $routine['teacher']->RosterPersonID, $routine['subject']->SubjectID, $routine['room']->RosterLocationID, $input['DepartmentID'], $input['BatchID'], $routine['section']?->AcademicSectionID, $routine['group']?->SubjectGroupID, $routine['start'], $routine['end']]);
                     $matchedId = $matches[$fingerprint];
                     if ($matchedId) {
-                        DB::table('tblRosterAssignment')->where('RosterAssignmentID', $matchedId)->update([
-                            'StartTime' => $routine['start'], 'EndTime' => $routine['end'], 'updated_at' => now(),
-                        ]);
-                        $updated++;
+                        $unchanged++;
                         continue;
                     }
                     $batch[] = [
@@ -433,7 +429,7 @@ class RoutineImportController extends Controller
             if ($batch) {
                 DB::table('tblRosterAssignment')->insert($batch);
             }
-            return ['added' => $added, 'updated' => $updated];
+            return ['added' => $added, 'unchanged' => $unchanged];
         });
         } catch (QueryException $exception) {
             report($exception);
@@ -441,7 +437,7 @@ class RoutineImportController extends Controller
         }
 
         return redirect()->route($request->user()->hasPermission('routine.view') ? 'roster.assignments.index' : 'roster.assignments.import.create', $request->user()->hasPermission('routine.view') ? ['month' => Carbon::parse($input['StartDate'])->format('Y-m')] : [])
-            ->with('success', $counts['added'].' class assignment(s) added; '.$counts['updated'].' updated'.($batch ? ' for '.$batch->BatchName : '').'.');
+            ->with('success', $counts['added'].' class assignment(s) added; '.$counts['unchanged'].' exact existing assignment(s) left unchanged'.($batch ? ' for '.$batch->BatchName : '').'.');
     }
 
     private function resolveRows(array $rows, int $departmentId, ?int $batchId, string $startDate, string $endDate): array

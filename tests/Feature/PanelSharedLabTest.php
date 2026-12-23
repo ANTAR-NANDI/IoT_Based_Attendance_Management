@@ -96,4 +96,17 @@ class PanelSharedLabTest extends TestCase
         catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
         $this->assertSame(1, DB::table('tblRosterAssignment')->count());
     }
+
+    public function test_mixed_series_cannot_be_recreated_by_the_old_edit_form(): void
+    {
+        foreach ([['2026-12-20', 1], ['2026-12-27', 2]] as [$date, $person]) {
+            DB::table('tblRosterAssignment')->insert(['RosterDate' => $date, 'RosterPersonID' => $person, 'RosterLocationID' => 1, 'DepartmentID' => 1, 'BatchID' => 1, 'SubjectID' => 1, 'AssignmentType' => 'Class Duty', 'Status' => 'Active', 'StartTime' => '09:00', 'EndTime' => '10:00', 'CrossesMidnight' => 0, 'RosterSeriesID' => 'shared-series']);
+        }
+        $id = DB::table('tblRosterAssignment')->where('RosterDate', '2026-12-20')->value('RosterAssignmentID');
+        $request = Request::create('/', 'PUT', ['RosterDate' => '2026-12-20', 'RepeatMode' => 'Once', 'RosterPersonID' => 1, 'AssignmentType' => 'Class Duty', 'DepartmentID' => 1, 'BatchID' => 1, 'SessionID' => 1, 'SemesterID' => 1, 'SubjectID' => 1, 'RosterLocationID' => 1, 'CustomStartTime' => '09:00', 'CustomEndTime' => '10:00', 'Status' => 'Active']);
+        try { app(RosterAssignmentController::class)->update($request, $id); $this->fail('Expected mixed series warning'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Bulk Routine Update', $e->getMessage()); }
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterDate' => '2026-12-27', 'RosterPersonID' => 2]);
+    }
 }

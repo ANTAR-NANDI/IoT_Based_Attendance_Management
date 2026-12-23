@@ -177,6 +177,14 @@ class RosterAssignmentController extends Controller
                     throw \Illuminate\Validation\ValidationException::withMessages(['RosterPersonID' => 'This routine changed while it was being edited. Refresh and try again.']);
                 }
             }
+            if ($assignment->RosterSeriesID) {
+                $seriesRows = DB::table('tblRosterAssignment')->where('RosterSeriesID', $assignment->RosterSeriesID)
+                    ->lockForUpdate()->get(['RosterPersonID', 'StartTime', 'EndTime']);
+                $mixed = $seriesRows->contains(fn ($row) => (string) $row->RosterPersonID !== (string) $current->RosterPersonID
+                    || Carbon::parse($row->StartTime)->format('H:i:s') !== Carbon::parse($current->StartTime)->format('H:i:s')
+                    || Carbon::parse($row->EndTime)->format('H:i:s') !== Carbon::parse($current->EndTime)->format('H:i:s'));
+                if ($mixed) throw \Illuminate\Validation\ValidationException::withMessages(['RosterDate' => 'This routine series contains different faculty or times. Use Bulk Routine Update to change selected dates safely.']);
+            }
             foreach ($dates as $date) {
                 $candidate = array_merge($data, ['RosterDate' => $date]);
                 if ($this->conflicts($candidate, $assignment->RosterSeriesID ? null : $id, $assignment->RosterSeriesID)) {
