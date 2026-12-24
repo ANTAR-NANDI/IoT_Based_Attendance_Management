@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 class RoutineDataDeleteController extends Controller
 {
@@ -24,11 +23,10 @@ class RoutineDataDeleteController extends Controller
         $filters = null; $preview = null; $token = null; $tooMany = false; $teacherNames = collect(); $subjectNames = collect(); $roomNames = collect();
         if ($request->filled('department_id')) {
             $filters = app(RoutineExcelUpdateController::class)->filters($request);
-            $rows = $this->scope($filters)->orderBy('RosterAssignmentID')->limit(self::LIMIT + 1)->get();
-            $tooMany = $rows->count() > self::LIMIT;
-            if (!$tooMany && $rows->isNotEmpty()) $token = $this->fingerprint($filters, $rows);
-            $preview = $rows;
-            $sample = $rows->take(100);
+            $preview = $this->scope($filters)->orderBy('RosterAssignmentID')->limit(self::LIMIT + 1)->get();
+            $tooMany = $preview->count() > self::LIMIT;
+            if (!$tooMany && $preview->isNotEmpty()) $token = $this->fingerprint($filters, $preview);
+            $sample = $preview->take(100);
             $teacherNames = DB::table('tblRosterPerson')->whereIn('RosterPersonID', $sample->pluck('RosterPersonID')->filter()->unique())->pluck('PersonName', 'RosterPersonID');
             $subjectNames = DB::table('tblSubject')->whereIn('SubjectID', $sample->pluck('SubjectID')->filter()->unique())->pluck('Code', 'SubjectID');
             $roomNames = DB::table('tblRosterLocation')->whereIn('RosterLocationID', $sample->pluck('RosterLocationID')->filter()->unique())->pluck('LocationName', 'RosterLocationID');
@@ -38,28 +36,7 @@ class RoutineDataDeleteController extends Controller
 
     public function destroy(Request $request)
     {
-        $this->authorizeAccess($request);
-        $filters = app(RoutineExcelUpdateController::class)->filters($request);
-        $data = $request->validate(['preview_token' => ['required', 'string', 'size:64'], 'confirm_delete' => ['accepted']]);
-        $initial = $this->scope($filters)->orderBy('RosterAssignmentID')->limit(self::LIMIT + 1)->get();
-        if ($initial->count() > self::LIMIT) throw ValidationException::withMessages(['department_id' => '৫,০০০টির বেশি রুটিন পাওয়া গেছে। ছোট date range নির্বাচন করুন।']);
-        $deleted = DB::transaction(function () use ($filters, $data, $initial) {
-            $teachers = $initial->pluck('RosterPersonID')->filter()->unique()->sort()->values()->all();
-            $rooms = $initial->pluck('RosterLocationID')->filter()->unique()->sort()->values()->all();
-            if ($teachers) DB::table('tblRosterPerson')->whereIn('RosterPersonID', $teachers)->orderBy('RosterPersonID')->lockForUpdate()->get();
-            if ($rooms) DB::table('tblRosterLocation')->whereIn('RosterLocationID', $rooms)->orderBy('RosterLocationID')->lockForUpdate()->get();
-            $current = $this->scope($filters)->orderBy('RosterAssignmentID')->lockForUpdate()->limit(self::LIMIT + 1)->get();
-            if ($current->count() > self::LIMIT || $current->isEmpty() || !hash_equals($this->fingerprint($filters, $current), $data['preview_token'])) {
-                throw ValidationException::withMessages(['department_id' => 'নির্বাচিত রুটিন পরিবর্তিত হয়েছে বা আর নেই। আবার তালিকা দেখে নিশ্চিত করুন; কিছু delete হয়নি।']);
-            }
-            $ids = $current->pluck('RosterAssignmentID')->map(fn ($id) => (int) $id)->all();
-            app(RoutineExcelUpdateController::class)->preventReferencedDeletion($ids);
-            DB::table('tblRosterAssignment')->whereIn('RosterAssignmentID', $ids)->delete();
-            return $ids;
-        }, 3);
-        $request->attributes->set('activity_before', ['filters' => $filters, 'deleted_assignment_ids' => $deleted]);
-        $request->attributes->set('activity_after', ['deleted_count' => count($deleted), 'deleted_assignment_ids' => $deleted, 'filters' => $filters]);
-        return redirect()->route('roster.assignments.data-delete.index')->with('success', count($deleted).'টি routine delete হয়েছে।');
+        abort(403, 'এই page থেকে routine delete করার সুবিধা বর্তমানে বন্ধ আছে।');
     }
 
     private function scope(array $filters)
@@ -76,4 +53,5 @@ class RoutineDataDeleteController extends Controller
         $records = $rows->map(function ($row) { $item = (array) $row; ksort($item); return $item; })->all();
         return hash_hmac('sha256', json_encode([$canonical, $records], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), (string) config('app.key'));
     }
+
 }

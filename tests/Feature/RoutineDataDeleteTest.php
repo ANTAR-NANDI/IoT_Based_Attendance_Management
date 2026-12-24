@@ -6,7 +6,6 @@ use App\Http\Controllers\RoutineDataDeleteController;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class RoutineDataDeleteTest extends TestCase
@@ -46,70 +45,34 @@ class RoutineDataDeleteTest extends TestCase
     private function token(array $filters): string
     {
         $data = app(RoutineDataDeleteController::class)->index($this->request('GET', $filters))->getData();
-        $this->assertNotNull($data['token']); return $data['token'];
+        $this->assertNotNull($data['token']);
+        return $data['token'];
     }
-    public function test_preview_and_delete_only_matching_active_or_hold_rows(): void
+
+    public function test_delete_checkbox_and_button_are_disabled_on_filtered_page(): void
     {
-        $filters=$this->filters(); $controller=app(RoutineDataDeleteController::class);
-        $preview=$controller->index($this->request('GET',$filters))->getData();
-        $this->assertSame([1],$preview['preview']->pluck('RosterAssignmentID')->all());
-        $request=$this->request('POST',$filters+['preview_token'=>$preview['token'],'confirm_delete'=>'1']);
-        $controller->destroy($request);
-        $this->assertDatabaseMissing('tblRosterAssignment',['RosterAssignmentID'=>1]);
-        foreach ([2,3,4,5,6] as $id) $this->assertDatabaseHas('tblRosterAssignment',['RosterAssignmentID'=>$id]);
-        $this->assertSame(1,$request->attributes->get('activity_after')['deleted_count']);
-    }
-    public function test_changed_scope_after_preview_rejects_delete(): void
-    {
-        $filters=$this->filters(); $token=$this->token($filters);
-        DB::table('tblRosterAssignment')->where('RosterAssignmentID',1)->update(['StartTime'=>'09:30:00']);
-        try { app(RoutineDataDeleteController::class)->destroy($this->request('POST',$filters+['preview_token'=>$token,'confirm_delete'=>'1'])); $this->fail('Expected stale preview'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('কিছু delete হয়নি',$e->getMessage()); }
-        $this->assertDatabaseHas('tblRosterAssignment',['RosterAssignmentID'=>1,'StartTime'=>'09:30:00']);
-    }
-    public function test_referenced_routine_is_not_deleted(): void
-    {
-        $filters=$this->filters(); $token=$this->token($filters);
-        DB::statement('CREATE TABLE linked_records (id INTEGER PRIMARY KEY, assignment_id INTEGER REFERENCES tblRosterAssignment(RosterAssignmentID) ON DELETE CASCADE)');
-        DB::table('linked_records')->insert(['id'=>1,'assignment_id'=>1]);
-        try { app(RoutineDataDeleteController::class)->destroy($this->request('POST',$filters+['preview_token'=>$token,'confirm_delete'=>'1'])); $this->fail('Expected reference protection'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('referenced by linked_records',$e->getMessage()); }
-        $this->assertDatabaseHas('tblRosterAssignment',['RosterAssignmentID'=>1]);
-        $this->assertDatabaseHas('linked_records',['id'=>1]);
-    }
-    public function test_confirmation_and_permission_are_required(): void
-    {
-        $filters=$this->filters(); $token=$this->token($filters);
-        try { app(RoutineDataDeleteController::class)->destroy($this->request('POST',$filters+['preview_token'=>$token])); $this->fail('Expected confirmation'); }
-        catch (ValidationException $e) { $this->assertArrayHasKey('confirm_delete',$e->errors()); }
-        $this->user = new User(['name'=>'Restricted','role'=>'employee']); $this->user->permission_overrides = '{"routine.view":true,"routine.delete":false}';
-        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
-        app(RoutineDataDeleteController::class)->index($this->request('GET',$filters));
-    }
-    public function test_filter_cannot_be_changed_after_preview(): void
-    {
-        $filters=$this->filters(); $token=$this->token($filters); $filters['faculty_id']=2;
-        try { app(RoutineDataDeleteController::class)->destroy($this->request('POST',$filters+['preview_token'=>$token,'confirm_delete'=>'1'])); $this->fail('Expected stale preview'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('কিছু delete হয়নি',$e->getMessage()); }
+        $data = app(RoutineDataDeleteController::class)->index($this->request('GET', $this->filters()))->getData();
+        $this->assertSame([1], $data['preview']->pluck('RosterAssignmentID')->all());
+        $this->actingAs($this->user)->get(route('roster.assignments.data-delete.index', $this->filters()))
+            ->assertOk()->assertSee('routine delete করার সুবিধা বর্তমানে বন্ধ আছে')
+            ->assertSee('disabled type="checkbox" name="confirm_delete"', false)
+            ->assertSee('button disabled type="submit"', false);
         $this->assertSame(6, DB::table('tblRosterAssignment')->count());
     }
 
-    public function test_separate_export_and_delete_pages_render_in_sidebar(): void
-    {
-        $this->actingAs($this->user)->get(route('roster.assignments.excel.export'))
-            ->assertOk()->assertSee('Routine Demo Data Export')->assertSee('Subject')->assertSee('Teacher');
-        $this->actingAs($this->user)->get(route('roster.assignments.data-delete.index', $this->filters()))
-            ->assertOk()->assertSee('Routine Data Delete')->assertSee('রুটিন delete হবে')->assertSee('নির্বাচিত রুটিন Delete করুন');
-        $this->actingAs($this->user)->view('partials.sidebar')
-            ->assertSee('Routine Data Export')->assertSee('Routine Data Delete')->assertDontSee('Routine Excel Upload');
-    }
-
-    public function test_delete_route_accepts_reviewed_scope(): void
+    public function test_even_confirmed_superadmin_request_cannot_delete(): void
     {
         $filters = $this->filters(); $token = $this->token($filters);
-        $this->actingAs($this->user)->delete(route('roster.assignments.data-delete.destroy'), $filters + ['preview_token' => $token, 'confirm_delete' => 1])
-            ->assertRedirect(route('roster.assignments.data-delete.index'));
-        $this->assertDatabaseMissing('tblRosterAssignment', ['RosterAssignmentID' => 1]);
-        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => 2]);
+        $this->actingAs($this->user)->delete(route('roster.assignments.data-delete.destroy'), $filters + ['preview_token' => $token, 'confirm_delete' => 1])->assertForbidden();
+        foreach ([1, 2, 3, 4, 5, 6] as $id) $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $id]);
+    }
+
+    public function test_page_still_requires_routine_permissions(): void
+    {
+        $this->user = new User(['name' => 'Viewer', 'role' => 'employee']); $this->user->id = 1;
+        $this->user->permission_overrides = '{"routine.view":true,"routine.delete":false}';
+        $this->actingAs($this->user)->get(route('roster.assignments.data-delete.index', $this->filters()))->assertForbidden();
+        $this->actingAs($this->user)->delete(route('roster.assignments.data-delete.destroy'), $this->filters() + ['confirm_delete' => 1])->assertForbidden();
+        $this->assertSame(6, DB::table('tblRosterAssignment')->count());
     }
 }
