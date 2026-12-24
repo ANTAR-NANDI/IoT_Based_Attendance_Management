@@ -125,6 +125,12 @@ Route::middleware('auth')->group(function () {
     Route::put('dashboard/roster/settings', [RosterSettingController::class, 'update'])->name('roster.settings.update');
     Route::get('dashboard/roster/assignments/bulk-edit', [\App\Http\Controllers\RoutineBulkUpdateController::class, 'edit'])->name('roster.assignments.bulk.edit');
     Route::put('dashboard/roster/assignments/bulk-edit', [\App\Http\Controllers\RoutineBulkUpdateController::class, 'update'])->name('roster.assignments.bulk.update');
+    Route::get('dashboard/roster/assignments/excel-update', [\App\Http\Controllers\RoutineExcelUpdateController::class, 'index'])->name('roster.assignments.excel.index');
+    Route::get('dashboard/roster/assignments/excel-export', [\App\Http\Controllers\RoutineExcelUpdateController::class, 'exportPage'])->name('roster.assignments.excel.export');
+    Route::get('dashboard/roster/assignments/excel-update/download', [\App\Http\Controllers\RoutineExcelUpdateController::class, 'download'])->name('roster.assignments.excel.download');
+    Route::post('dashboard/roster/assignments/excel-update/upload', [\App\Http\Controllers\RoutineExcelUpdateController::class, 'upload'])->name('roster.assignments.excel.upload');
+    Route::get('dashboard/roster/assignments/data-delete', [\App\Http\Controllers\RoutineDataDeleteController::class, 'index'])->name('roster.assignments.data-delete.index');
+    Route::delete('dashboard/roster/assignments/data-delete', [\App\Http\Controllers\RoutineDataDeleteController::class, 'destroy'])->name('roster.assignments.data-delete.destroy');
     Route::resource('dashboard/roster/assignments', RosterAssignmentController::class)->except('show')->names('roster.assignments');
     Route::get('dashboard/makeup-classes/import', [\App\Http\Controllers\MakeupClassImportController::class, 'create'])->name('makeup-classes.import.create');
     Route::get('dashboard/makeup-classes/import/template', [\App\Http\Controllers\MakeupClassImportController::class, 'template'])->name('makeup-classes.import.template');

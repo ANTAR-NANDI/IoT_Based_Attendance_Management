@@ -33,6 +33,8 @@
             ['route' => 'campus-attendance.settings', 'label' => 'Campus Entry Settings'],
             ['route' => 'roster.assignments.index', 'label' => 'Routine Setup'],
             ['route' => 'roster.assignments.bulk.edit', 'label' => 'Bulk Routine Update'],
+            ['route' => 'roster.assignments.excel.export', 'label' => 'Routine Data Export'],
+            ['route' => 'roster.assignments.data-delete.index', 'label' => 'Routine Data Delete'],
             ['route' => 'roster.assignments.create', 'label' => 'Add Roster Duty'],
             ['route' => 'roster.assignments.import.create', 'label' => 'Import Routine'],
             ['route' => 'makeup-classes.create', 'label' => 'Makeup Class Entry'],
@@ -77,6 +79,7 @@
             }
             if (\App\Support\SetupReadOnly::blocks($item['route'])) continue;
             if ($item['route'] === 'roster.assignments.bulk.edit' && !Auth::user()->hasPermission('routine.view')) continue;
+            if ($item['route'] === 'roster.assignments.data-delete.index' && !Auth::user()->hasPermission('routine.view')) continue;
             $requiredPermission = \App\Support\PermissionCatalog::forRoute($item['route']);
             if ($requiredPermission && !Auth::user()->hasPermission($requiredPermission)) continue;
             $item['activePattern'] = $item['active'] ?? (str_ends_with($item['route'], '.index') ? str_replace('.index', '.*', $item['route']) : $item['route'].'*');

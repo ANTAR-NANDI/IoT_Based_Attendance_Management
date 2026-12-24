@@ -66,6 +66,16 @@ class RosterCalendarFilterTest extends TestCase
         $this->assertSame(6, $data['assignments']->total());
     }
 
+    public function test_day_filter_combines_with_other_filters_and_accepts_sunday_zero(): void
+    {
+        $filters = ['from_date' => '2026-12-20', 'to_date' => '2026-12-21', 'subject_id' => 1, 'faculty_id' => 1];
+        $this->assertSame([2, 3, 1], $this->data($filters + ['day' => '0'])['assignments']->pluck('RosterAssignmentID')->all());
+        $this->assertSame([4], $this->data($filters + ['day' => '1'])['assignments']->pluck('RosterAssignmentID')->all());
+        $this->assertSame([4, 2, 3, 1], $this->data($filters)['assignments']->pluck('RosterAssignmentID')->all());
+        try { $this->data($filters + ['day' => '7']); $this->fail('Expected invalid day'); }
+        catch (ValidationException $e) { $this->assertArrayHasKey('day', $e->errors()); }
+    }
+
     public function test_missing_or_reversed_range_is_rejected(): void
     {
         foreach ([['from_date' => '2026-12-20'], ['from_date' => '2026-12-21', 'to_date' => '2026-12-20']] as $query) {
@@ -79,6 +89,6 @@ class RosterCalendarFilterTest extends TestCase
         $user = new User(['name' => 'Admin', 'role' => 'superadmin']);
         $user->id = 1;
         $this->actingAs($user)->get(route('roster.assignments.index', ['from_date' => '2026-12-20', 'to_date' => '2026-12-21', 'subject_id' => 1]))
-            ->assertOk()->assertSee('From date')->assertSee('To date')->assertSee('calendar-subject')->assertSee('Section A')->assertSee('Section B');
+            ->assertOk()->assertSee('From date')->assertSee('To date')->assertSee('calendar-day')->assertSee('All days')->assertSee('calendar-subject')->assertSee('Section A')->assertSee('Section B');
     }
 }

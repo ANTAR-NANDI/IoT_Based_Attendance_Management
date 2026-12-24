@@ -54,6 +54,9 @@ class PermissionCatalog
             default => 'settings.manage',
         };
         if (Str::is('roster.assignments.import.*', $name)) return 'routine.upload';
+        if (in_array($name, ['roster.assignments.excel.export', 'roster.assignments.excel.download'], true)) return 'routine.view';
+        if (Str::is('roster.assignments.excel.*', $name)) return 'routine.edit';
+        if (Str::is('roster.assignments.data-delete.*', $name)) return 'routine.delete';
         if (Str::is('roster.people.import.*', $name)) return 'employee.upload';
         if (in_array($name, ['reports.roster-attendance.pdf', 'reports.teacher-class-load.pdf', 'reports.subject-routine.pdf', 'reports.teacher-exceptions.pdf', 'reports.first-last-punch.csv', 'reports.makeup-classes.csv'], true)) return 'report.download';
         if (in_array($name, ['reports.room-attendance.pdf', 'reports.teacher-attendance.pdf', 'reports.teacher-daily-attendance.pdf'], true)) return 'report.export';

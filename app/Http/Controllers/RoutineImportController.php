@@ -277,7 +277,7 @@ class RoutineImportController extends Controller
         return '<row r="'.$rowNumber.'" spans="1:'.count($values).'">'.$cells.'</row>';
     }
 
-    public function store(Request $request)
+    public function store(Request $request, bool $throwErrors = false)
     {
         $input = $request->validate([
             'DepartmentID' => ['required', 'exists:tblDepartment,DepartmentID'],
@@ -292,13 +292,21 @@ class RoutineImportController extends Controller
         foreach (['BatchID', 'SessionID', 'SemesterID'] as $field) if ($input[$field] === '') $input[$field] = null;
         $batch = !empty($input['BatchID']) ? DB::table('tblBatch')->where('BatchID', $input['BatchID'])->first() : null;
         if ($batch && (int) $batch->DepartmentID !== (int) $input['DepartmentID']) {
+            if ($throwErrors) throw \Illuminate\Validation\ValidationException::withMessages(['BatchID' => 'Select a batch that belongs to the selected department.']);
             return back()->withInput()->withErrors(['BatchID' => 'Select a batch that belongs to the selected department.']);
         }
 
         try {
             $rows = $this->readRows($request->file('routine_file')->getPathname(), $request->file('routine_file')->getClientOriginalExtension());
+        } catch (\RuntimeException $exception) {
+            if ($throwErrors) throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => $exception->getMessage()]);
+            return back()->withInput()->withErrors(['routine_file' => $exception->getMessage()]);
+        }
+        if (app(RoutineExcelUpdateController::class)->isWeeklyWorkbook($rows)) return app(RoutineExcelUpdateController::class)->updateFromWeeklyWorkbook($request, $rows, $input);
+        try {
             $routines = $this->resolveRows($rows, (int) $input['DepartmentID'], $batch ? (int) $batch->BatchID : null, $input['StartDate'], $input['EndDate']);
         } catch (\RuntimeException $exception) {
+            if ($throwErrors) throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => $exception->getMessage()]);
             return back()->withInput()->withErrors(['routine_file' => $exception->getMessage()]);
         }
 
@@ -432,6 +440,7 @@ class RoutineImportController extends Controller
             return ['added' => $added, 'unchanged' => $unchanged];
         });
         } catch (QueryException $exception) {
+            if ($throwErrors) throw $exception;
             report($exception);
             return back()->withInput()->withErrors(['routine_file' => 'The database could not save the routine. Check the selected department, batch, teacher, subject and room, or contact the administrator.']);
         }
@@ -440,7 +449,7 @@ class RoutineImportController extends Controller
             ->with('success', $counts['added'].' class assignment(s) added; '.$counts['unchanged'].' exact existing assignment(s) left unchanged'.($batch ? ' for '.$batch->BatchName : '').'.');
     }
 
-    private function resolveRows(array $rows, int $departmentId, ?int $batchId, string $startDate, string $endDate): array
+    public function resolveRows(array $rows, int $departmentId, ?int $batchId, string $startDate, string $endDate): array
     {
         $required = ['day', 'in time', 'out time', 'subject code', 'teacher code', 'room number'];
         if (!$rows) throw new \RuntimeException('The Excel file has no data rows.');

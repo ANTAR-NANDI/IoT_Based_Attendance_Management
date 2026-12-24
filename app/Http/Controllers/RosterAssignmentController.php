@@ -20,6 +20,7 @@ class RosterAssignmentController extends Controller
             'department_id' => ['nullable', 'integer', 'exists:tblDepartment,DepartmentID'],
             'faculty_id' => ['nullable', 'integer', 'exists:tblRosterPerson,RosterPersonID'],
             'subject_id' => ['nullable', 'integer', 'exists:tblSubject,SubjectID'],
+            'day' => ['nullable', 'integer', 'between:0,6'],
             'level' => ['nullable', 'string', 'max:100', 'required_with:term'],
             'term' => ['nullable', 'string', 'max:100'],
         ]);
@@ -47,6 +48,10 @@ class RosterAssignmentController extends Controller
         if ($request->filled('department_id')) $query->where('ra.DepartmentID', $request->department_id);
         if ($request->filled('faculty_id')) $query->where('ra.RosterPersonID', $request->faculty_id);
         if ($request->filled('subject_id')) $query->where('ra.SubjectID', $request->subject_id);
+        if ($request->filled('day')) {
+            if (DB::getDriverName() === 'sqlite') $query->whereRaw("CAST(strftime('%w', ra.RosterDate) AS INTEGER) = ?", [(int) $request->day]);
+            else $query->whereRaw('DAYOFWEEK(ra.RosterDate) = ?', [(int) $request->day + 1]);
+        }
         if ($request->filled('level')) {
             if (!$request->filled('department_id')) throw \Illuminate\Validation\ValidationException::withMessages(['department_id' => 'Select a department before selecting a level.']);
             $query->whereRaw("LOCATE(?, CONCAT(' | ', COALESCE(ra.Remarks, ''), ' | ')) > 0", [' | Level '.$request->level.' | ']);

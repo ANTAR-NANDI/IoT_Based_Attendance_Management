@@ -24,7 +24,7 @@ class RoutineImportUpdateTest extends TestCase
             'CREATE TABLE tblDevice (DeviceID INTEGER PRIMARY KEY, Status INTEGER)',
             'CREATE TABLE tblRosterLocation (RosterLocationID INTEGER PRIMARY KEY, LocationName TEXT, DeviceID INTEGER, Status INTEGER)',
             'CREATE TABLE tblRosterSetting (id INTEGER PRIMARY KEY, EntryEarlyMinutes INTEGER, EntryLateMinutes INTEGER, ExitEarlyMinutes INTEGER, ExitLateMinutes INTEGER)',
-            'CREATE TABLE tblRosterAssignment (RosterAssignmentID INTEGER PRIMARY KEY AUTOINCREMENT, RosterSeriesID TEXT, RosterDate TEXT, SeriesStartDate TEXT, SeriesEndDate TEXT, RepeatMode TEXT, Weekdays TEXT, RosterPersonID INTEGER, ProxyPersonID INTEGER, RosterShiftID INTEGER, RosterLocationID INTEGER, DeviceID INTEGER, AssignmentType TEXT, DepartmentID INTEGER, BatchID INTEGER, SubjectID INTEGER, SubjectGroupID INTEGER, AcademicSectionID INTEGER, StartTime TEXT, EndTime TEXT, CrossesMidnight INTEGER, EntryEarlyMinutes INTEGER, EntryLateMinutes INTEGER, ExitEarlyMinutes INTEGER, ExitLateMinutes INTEGER, Status TEXT, Remarks TEXT, created_at TEXT, updated_at TEXT)',
+            'CREATE TABLE tblRosterAssignment (RosterAssignmentID INTEGER PRIMARY KEY AUTOINCREMENT, MakeupOfRosterAssignmentID INTEGER, RosterSeriesID TEXT, RosterDate TEXT, SeriesStartDate TEXT, SeriesEndDate TEXT, RepeatMode TEXT, Weekdays TEXT, RosterPersonID INTEGER, ProxyPersonID INTEGER, RosterShiftID INTEGER, RosterLocationID INTEGER, DeviceID INTEGER, AssignmentType TEXT, DepartmentID INTEGER, BatchID INTEGER, SubjectID INTEGER, SubjectGroupID INTEGER, AcademicSectionID INTEGER, StartTime TEXT, EndTime TEXT, CrossesMidnight INTEGER, EntryEarlyMinutes INTEGER, EntryLateMinutes INTEGER, ExitEarlyMinutes INTEGER, ExitLateMinutes INTEGER, Status TEXT, Remarks TEXT, created_at TEXT, updated_at TEXT)',
         ] as $sql) DB::statement($sql);
         DB::table('tblDepartment')->insert(['DepartmentID' => 1]);
         DB::table('tblRosterPerson')->insert([['RosterPersonID' => 1, 'PersonName' => 'Teacher One', 'EmployeeCode' => 'T1', 'ZKUserID' => '123', 'Status' => 1], ['RosterPersonID' => 2, 'PersonName' => 'Teacher Two', 'EmployeeCode' => 'T2', 'ZKUserID' => '456', 'Status' => 1], ['RosterPersonID' => 3, 'PersonName' => 'Teacher Three', 'EmployeeCode' => 'T3', 'ZKUserID' => '789', 'Status' => 1]]);
@@ -33,6 +33,67 @@ class RoutineImportUpdateTest extends TestCase
         DB::table('tblDevice')->insert(['DeviceID' => 1, 'Status' => 1]);
         DB::table('tblRosterLocation')->insert(['RosterLocationID' => 1, 'LocationName' => '101', 'DeviceID' => 1, 'Status' => 1]);
         DB::table('tblRosterSetting')->insert(['id' => 1, 'EntryEarlyMinutes' => 15, 'EntryLateMinutes' => 15, 'ExitEarlyMinutes' => 10, 'ExitLateMinutes' => 15]);
+    }
+
+    private function replaceWeekly(string $lines, array $filters = [], bool $canDelete = true): void
+    {
+        $csv = "Day,In Time,Out Time,Subject Code,Subject Section,Teacher Code,Room Number,Room ID\n".$lines;
+        $file = UploadedFile::fake()->createWithContent('routine.csv', $csv);
+        $request = Request::create('/', 'POST', array_merge(['replace_existing' => 1, 'department_id' => 1, 'from_date' => '2026-12-21', 'to_date' => '2026-12-21'], $filters), [], ['routine_file' => $file]);
+        $request->setUserResolver(fn () => new class($canDelete) {
+            public function __construct(private bool $canDelete) {}
+            public function hasPermission($key) { return $key !== 'routine.delete' || $this->canDelete; }
+        });
+        app(\App\Http\Controllers\RoutineExcelUpdateController::class)->upload($request);
+    }
+
+    public function test_filtered_replacement_only_deletes_selected_rows_and_imports_new_routine(): void
+    {
+        $old = $this->oldAssignment();
+        $other = $this->oldAssignment(['RosterPersonID' => 2, 'StartTime' => '14:00:00', 'EndTime' => '15:00:00']);
+        $this->replaceWeekly("Monday,10:30,11:30,CSE101,A,T1,101,1\n", ['faculty_id' => 1, 'subject_id' => 1, 'day' => 1]);
+        $this->assertDatabaseMissing('tblRosterAssignment', ['RosterAssignmentID' => $old]);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $other, 'StartTime' => '14:00:00']);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterPersonID' => 1, 'StartTime' => '10:30']);
+    }
+
+    public function test_replacement_conflict_rolls_back_deleted_routines(): void
+    {
+        $old = $this->oldAssignment();
+        $other = $this->oldAssignment(['DepartmentID' => 2, 'RosterPersonID' => 2, 'StartTime' => '10:30:00', 'EndTime' => '11:30:00']);
+        try { $this->replaceWeekly("Monday,10:30,11:30,CSE101,A,T1,101,1\n"); $this->fail('Expected conflict'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $old, 'StartTime' => '09:00:00']);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $other, 'StartTime' => '10:30:00']);
+    }
+
+    public function test_replacement_refuses_to_delete_referenced_routine_even_with_cascade(): void
+    {
+        $old = $this->oldAssignment();
+        DB::statement('CREATE TABLE linked_records (id INTEGER PRIMARY KEY, assignment_id INTEGER REFERENCES tblRosterAssignment(RosterAssignmentID) ON DELETE CASCADE)');
+        DB::table('linked_records')->insert(['id' => 1, 'assignment_id' => $old]);
+        try { $this->replaceWeekly("Monday,10:30,11:30,CSE101,A,T1,101,1\n"); $this->fail('Expected reference protection'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('referenced by linked_records', $e->getMessage()); }
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $old]);
+        $this->assertDatabaseHas('linked_records', ['id' => 1, 'assignment_id' => $old]);
+    }
+
+    public function test_replacement_rejects_rows_outside_filter_and_requires_delete_permission(): void
+    {
+        $old = $this->oldAssignment();
+        try { $this->replaceWeekly("Monday,10:30,11:30,CSE101,A,T2,101,1\n", ['faculty_id' => 1]); $this->fail('Expected filter rejection'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('does not match', $e->getMessage()); }
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $old]);
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
+        $this->replaceWeekly("Monday,10:30,11:30,CSE101,A,T1,101,1\n", [], false);
+    }
+
+    public function test_replacement_rejects_weekday_not_in_range_before_deleting(): void
+    {
+        $old = $this->oldAssignment();
+        try { $this->replaceWeekly("Tuesday,10:30,11:30,CSE101,A,T1,101,1\n"); $this->fail('Expected weekday rejection'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('does not occur in the selected date range', $e->getMessage()); }
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID' => $old]);
     }
 
     private function oldAssignment(array $changes = []): int
