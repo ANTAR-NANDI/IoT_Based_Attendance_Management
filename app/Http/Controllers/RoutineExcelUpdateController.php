@@ -132,11 +132,20 @@ class RoutineExcelUpdateController extends Controller
         $selectedFrom = Carbon::parse($import['StartDate'])->toDateString();
         $selectedTo = Carbon::parse($import['EndDate'])->toDateString();
         $groups = []; $allIds = [];
-        foreach (array_slice($rows, 1) as $index => $values) {
+        $headerKey = array_key_first($rows);
+        foreach ($rows as $index => $values) {
+            if ($index === $headerKey) continue;
             if (!array_filter($values, fn ($value) => trim((string) $value) !== '')) continue;
-            $line = $index + 2;
+            $line = $headerKey === 1 ? $index : $index + 1;
             if (count($values) !== count(self::SUMMARY_HEADERS)) throw ValidationException::withMessages(['routine_file' => "Row {$line}: প্রয়োজনীয় column নেই। নতুন করে সাপ্তাহিক Excel download করুন।"]);
-            if ((string) $values[26] !== (string) $import['DepartmentID'] || $this->dateValue($values[27]) !== $selectedFrom || $this->dateValue($values[28]) !== $selectedTo) throw ValidationException::withMessages(['routine_file' => "Row {$line}: Department বা date range export-এর সময় নির্বাচিত সীমার সঙ্গে মিলছে না। কিছু update হয়নি।"]);
+            $excelDepartment = trim((string) $values[26]);
+            $excelFrom = $this->dateValue($values[27]); $excelTo = $this->dateValue($values[28]);
+            if ($excelDepartment !== (string) $import['DepartmentID']) throw ValidationException::withMessages(['routine_file' => "Row {$line}: Excel-এর Department ID {$excelDepartment}, কিন্তু Import page-এ নির্বাচিত Department ID {$import['DepartmentID']}। একই department নির্বাচন করুন; কিছু update হয়নি।"]);
+            if ($excelFrom !== $selectedFrom || $excelTo !== $selectedTo) {
+                $fromDisplay = $excelFrom ?? mb_substr(trim((string) $values[27]), 0, 50);
+                $toDisplay = $excelTo ?? mb_substr(trim((string) $values[28]), 0, 50);
+                throw ValidationException::withMessages(['routine_file' => "Row {$line}: Excel-এর date range {$fromDisplay} থেকে {$toDisplay}; Import page-এ নির্বাচন করা হয়েছে {$selectedFrom} থেকে {$selectedTo}। একই date range নির্বাচন করুন; কিছু update হয়নি।"]);
+            }
             if (!empty($import['BatchID']) && (string) $values[15] !== (string) $import['BatchID']) throw ValidationException::withMessages(['routine_file' => "Row {$line}: নির্বাচিত Batch Excel-এর Batch-এর সঙ্গে মিলছে না।"]);
             $start = $this->timeValue($values[1]); $end = $this->timeValue($values[2]);
             if (!$start || !$end || $start >= $end) throw ValidationException::withMessages(['routine_file' => "Row {$line}: একই দিনের সঠিক In Time ও Out Time দিন। কিছু update হয়নি।"]);
@@ -152,13 +161,15 @@ class RoutineExcelUpdateController extends Controller
         if (!$groups || count($allIds) > 5000) throw ValidationException::withMessages(['routine_file' => 'Excel-এ সর্বোচ্চ ৫,০০০টি dated routine থাকতে পারে।']);
         $current = DB::table('tblRosterAssignment')->whereIn('RosterAssignmentID', array_map('intval', array_keys($allIds)))->get()->keyBy('RosterAssignmentID');
         if ($current->count() !== count($allIds)) throw ValidationException::withMessages(['routine_file' => 'Excel-এর এক বা একাধিক Assignment ID আর পাওয়া যাচ্ছে না। নতুন করে export করুন; কিছু update হয়নি।']);
-        $dated = [self::HEADERS];
+        $dated = [self::HEADERS]; $sourceRows = [];
         foreach ($groups as $group) {
             $source = collect($group['ids'])->map(fn ($id) => $current[(int) $id]);
             if (!hash_equals($this->weeklySnapshot($source, $group['values']), (string) $group['values'][30])) throw ValidationException::withMessages(['routine_file' => "Row {$group['line']}: রুটিন বা সুরক্ষিত তথ্য পরিবর্তিত হয়েছে। নতুন করে export করুন; কিছু update হয়নি।"]);
             foreach ($source as $row) {
                 $values = array_merge([Carbon::parse($row->RosterDate)->format('l'), $group['start'], $group['end']], array_slice($group['values'], 3, 12), [$row->RosterDate, $row->RosterAssignmentID]);
-                $values[] = $this->snapshot($row, $values); $dated[] = $values;
+                $values[] = $this->snapshot($row, $values);
+                $sourceRows[count($dated) + 1] = ['line' => $group['line'], 'id' => $row->RosterAssignmentID];
+                $dated[] = $values;
             }
         }
         $path = tempnam(storage_path('app'), 'routine-weekly-');
@@ -169,7 +180,22 @@ class RoutineExcelUpdateController extends Controller
             $updateRequest = Request::create('/', 'POST', [], [], ['routine_file' => $file]);
             $updateRequest->setUserResolver(fn () => $request->user());
             if ($request->hasSession()) $updateRequest->setLaravelSession($request->session());
-            $response = $this->upload($updateRequest);
+            try {
+                $response = $this->upload($updateRequest);
+            } catch (ValidationException $e) {
+                $messages = $e->errors(); $remapped = false;
+                foreach ($messages as &$errors) foreach ($errors as &$message) {
+                    $message = preg_replace_callback('/\bRow (\d+):/', function ($match) use ($sourceRows, &$remapped) {
+                        $source = $sourceRows[(int) $match[1]] ?? null;
+                        if (!$source) return $match[0];
+                        $remapped = true;
+                        return 'Excel Row '.$source['line'].' (Assignment ID '.$source['id'].'):';
+                    }, $message);
+                }
+                unset($errors, $message);
+                if ($remapped) throw ValidationException::withMessages($messages);
+                throw $e;
+            }
             foreach (['activity_before', 'activity_after'] as $key) if ($updateRequest->attributes->has($key)) $request->attributes->set($key, $updateRequest->attributes->get($key));
             $response->setTargetUrl(route('roster.assignments.index', ['from_date' => $selectedFrom, 'to_date' => $selectedTo]));
             return $response;

@@ -56,11 +56,23 @@ class RoutineExcelUpdateTest extends TestCase
         } finally { if (is_file($path)) unlink($path); }
     }
 
-    private function importWeekly(array $rows, array $filters = []): void
+    private function importWeekly(array $rows, array $filters = [], array $rowRemaps = []): void
     {
         $path = tempnam(sys_get_temp_dir(), 'test-weekly-');
         try {
             (new \ReflectionMethod(RoutineExcelUpdateController::class, 'writeWorkbook'))->invoke(app(RoutineExcelUpdateController::class), $path, $rows);
+            if ($rowRemaps) {
+                $zip = new \ZipArchive(); $this->assertTrue($zip->open($path) === true);
+                $xml = $zip->getFromName('xl/worksheets/sheet1.xml');
+                foreach ($rowRemaps as $from => $to) {
+                    $xml = preg_replace_callback('/<row r="'.$from.'">.*?<\/row>/s', function ($match) use ($from, $to) {
+                        $row = str_replace('<row r="'.$from.'">', '<row r="'.$to.'">', $match[0]);
+                        return preg_replace_callback('/r="([A-Z]+)'.$from.'"/', fn ($cell) => 'r="'.$cell[1].$to.'"', $row);
+                    }, $xml, 1, $count);
+                    $this->assertSame(1, $count);
+                }
+                $zip->addFromString('xl/worksheets/sheet1.xml', $xml); $zip->close();
+            }
             $file = new UploadedFile($path, 'routine.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
             $data = array_merge(['DepartmentID' => 1, 'StartDate' => '2026-12-27', 'EndDate' => '2027-01-10'], $filters);
             app(RoutineImportController::class)->store($this->request('POST', $data, ['routine_file' => $file]));
@@ -192,7 +204,10 @@ class RoutineExcelUpdateTest extends TestCase
         try { $this->importWeekly($edited); $this->fail('Expected protected column rejection'); }
         catch (ValidationException $e) { $this->assertStringContainsString('সুরক্ষিত তথ্য', $e->getMessage()); }
         try { $this->importWeekly($rows, ['EndDate' => '2027-01-03']); $this->fail('Expected date range rejection'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('date range', $e->getMessage()); }
+        catch (ValidationException $e) { $this->assertStringContainsString('2027-01-10', $e->getMessage()); $this->assertStringContainsString('2027-01-03', $e->getMessage()); }
+        $wrongDepartment = $rows; $wrongDepartment[1][26] = '4';
+        try { $this->importWeekly($wrongDepartment); $this->fail('Expected department rejection'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Department ID 4', $e->getMessage()); $this->assertStringContainsString('Department ID 1', $e->getMessage()); }
         DB::table('tblRosterAssignment')->where('RosterAssignmentID', 1)->update(['StartTime'=>'08:00:00']);
         try { $this->importWeekly($rows); $this->fail('Expected stale data rejection'); }
         catch (ValidationException $e) { $this->assertStringContainsString('সুরক্ষিত তথ্য', $e->getMessage()); }
@@ -206,6 +221,19 @@ class RoutineExcelUpdateTest extends TestCase
         try { $this->importWeekly($rows); $this->fail('Expected conflict'); }
         catch (ValidationException $e) { $this->assertStringContainsString('conflicts', $e->getMessage()); }
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>1, 'StartTime'=>'09:00:00']);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>2, 'StartTime'=>'10:00:00']);
+    }
+
+    public function test_weekly_conflict_reports_the_original_excel_row_not_the_expanded_row(): void
+    {
+        DB::table('tblRosterAssignment')->insert(['RosterAssignmentID'=>3,'RosterDate'=>'2027-01-10','RosterPersonID'=>1,'SubjectID'=>1,'RosterLocationID'=>1,'DepartmentID'=>1,'StartTime'=>'09:00:00','EndTime'=>'10:00:00','CrossesMidnight'=>0,'Status'=>'Active','AssignmentType'=>'Class Duty']);
+        $rows = $this->workbook(['to_date' => '2027-01-10', 'export_format' => 'weekly']);
+        $rows[2][1] = '09:30'; $rows[2][2] = '10:30';
+        try { $this->importWeekly($rows, [], [3 => 10]); $this->fail('Expected conflict'); }
+        catch (ValidationException $e) {
+            $this->assertStringContainsString('Excel Row 10 (Assignment ID 2)', $e->getMessage());
+            $this->assertStringContainsString('Conflicting routine #1', $e->getMessage());
+        }
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>2, 'StartTime'=>'10:00:00']);
     }
 

@@ -302,7 +302,10 @@ class RoutineImportController extends Controller
             if ($throwErrors) throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => $exception->getMessage()]);
             return back()->withInput()->withErrors(['routine_file' => $exception->getMessage()]);
         }
-        if (app(RoutineExcelUpdateController::class)->isWeeklyWorkbook($rows)) return app(RoutineExcelUpdateController::class)->updateFromWeeklyWorkbook($request, $rows, $input);
+        if (app(RoutineExcelUpdateController::class)->isWeeklyWorkbook($rows)) {
+            $numberedRows = $this->readRows($request->file('routine_file')->getPathname(), $request->file('routine_file')->getClientOriginalExtension(), true);
+            return app(RoutineExcelUpdateController::class)->updateFromWeeklyWorkbook($request, $numberedRows, $input);
+        }
         try {
             $routines = $this->resolveRows($rows, (int) $input['DepartmentID'], $batch ? (int) $batch->BatchID : null, $input['StartDate'], $input['EndDate']);
         } catch (\RuntimeException $exception) {
