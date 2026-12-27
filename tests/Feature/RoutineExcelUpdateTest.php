@@ -197,20 +197,27 @@ class RoutineExcelUpdateTest extends TestCase
         $this->assertSame(3, DB::table('tblRosterAssignment')->count());
     }
 
-    public function test_weekly_import_rejects_stale_data_protected_edits_and_wrong_range(): void
+    public function test_weekly_import_uses_assignment_ids_after_routine_or_display_data_changes(): void
     {
         $rows = $this->workbook(['to_date' => '2027-01-10', 'export_format' => 'weekly']);
-        $edited = $rows; $edited[1][5] = '99';
-        try { $this->importWeekly($edited); $this->fail('Expected protected column rejection'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('সুরক্ষিত তথ্য', $e->getMessage()); }
+        $rows[1][5] = '99'; $rows[1][1] = '11:30'; $rows[1][2] = '12:30';
+        DB::table('tblRosterAssignment')->where('RosterAssignmentID', 1)->update(['StartTime'=>'08:00:00']);
+        $this->importWeekly($rows);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>1, 'SubjectID'=>1, 'StartTime'=>'11:30', 'EndTime'=>'12:30']);
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>2, 'StartTime'=>'10:00:00']);
+    }
+
+    public function test_weekly_import_rejects_wrong_scope_even_when_assignment_id_exists(): void
+    {
+        $rows = $this->workbook(['to_date' => '2027-01-10', 'export_format' => 'weekly']);
         try { $this->importWeekly($rows, ['EndDate' => '2027-01-03']); $this->fail('Expected date range rejection'); }
         catch (ValidationException $e) { $this->assertStringContainsString('2027-01-10', $e->getMessage()); $this->assertStringContainsString('2027-01-03', $e->getMessage()); }
         $wrongDepartment = $rows; $wrongDepartment[1][26] = '4';
         try { $this->importWeekly($wrongDepartment); $this->fail('Expected department rejection'); }
         catch (ValidationException $e) { $this->assertStringContainsString('Department ID 4', $e->getMessage()); $this->assertStringContainsString('Department ID 1', $e->getMessage()); }
-        DB::table('tblRosterAssignment')->where('RosterAssignmentID', 1)->update(['StartTime'=>'08:00:00']);
-        try { $this->importWeekly($rows); $this->fail('Expected stale data rejection'); }
-        catch (ValidationException $e) { $this->assertStringContainsString('সুরক্ষিত তথ্য', $e->getMessage()); }
+        DB::table('tblRosterAssignment')->where('RosterAssignmentID', 1)->update(['DepartmentID'=>2]);
+        try { $this->importWeekly($rows); $this->fail('Expected assignment scope rejection'); }
+        catch (ValidationException $e) { $this->assertStringContainsString('Assignment ID 1', $e->getMessage()); }
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>2, 'StartTime'=>'10:00:00']);
     }
 

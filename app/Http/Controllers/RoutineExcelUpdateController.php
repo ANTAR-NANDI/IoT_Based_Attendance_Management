@@ -164,8 +164,14 @@ class RoutineExcelUpdateController extends Controller
         $dated = [self::HEADERS]; $sourceRows = [];
         foreach ($groups as $group) {
             $source = collect($group['ids'])->map(fn ($id) => $current[(int) $id]);
-            if (!hash_equals($this->weeklySnapshot($source, $group['values']), (string) $group['values'][30])) throw ValidationException::withMessages(['routine_file' => "Row {$group['line']}: রুটিন বা সুরক্ষিত তথ্য পরিবর্তিত হয়েছে। নতুন করে export করুন; কিছু update হয়নি।"]);
             foreach ($source as $row) {
+                if ((string) $row->DepartmentID !== (string) $import['DepartmentID']
+                    || $row->RosterDate < $selectedFrom || $row->RosterDate > $selectedTo
+                    || $row->AssignmentType !== 'Class Duty' || !in_array($row->Status, ['Active', 'Hold'], true)
+                    || $row->MakeupOfRosterAssignmentID !== null
+                    || (!empty($import['BatchID']) && (string) $row->BatchID !== (string) $import['BatchID'])) {
+                    throw ValidationException::withMessages(['routine_file' => "Row {$group['line']}: Assignment ID {$row->RosterAssignmentID} নির্বাচিত department, date range বা routine-এর সীমার মধ্যে নেই। কিছু update হয়নি।"]);
+                }
                 $values = array_merge([Carbon::parse($row->RosterDate)->format('l'), $group['start'], $group['end']], array_slice($group['values'], 3, 12), [$row->RosterDate, $row->RosterAssignmentID]);
                 $values[] = $this->snapshot($row, $values);
                 $sourceRows[count($dated) + 1] = ['line' => $group['line'], 'id' => $row->RosterAssignmentID];
