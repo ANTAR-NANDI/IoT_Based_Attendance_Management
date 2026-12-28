@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\DailyPunches;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +36,18 @@ class FirstLastPunchReportController extends Controller
             }
             fclose($output);
         }, 'first-last-punch-'.$data['fromDate'].'-to-'.$data['toDate'].'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function exportPdf(Request $request)
+    {
+        $data = $this->reportData($request);
+        $rows = $data['query']->get()->map(fn ($punch) => $this->row($punch, $data));
+
+        return Pdf::loadView('reports.first-last-punch-pdf', [
+            'rows' => $rows,
+            'fromDate' => $data['fromDate'],
+            'toDate' => $data['toDate'],
+        ])->setPaper('a4', 'landscape')->download('first-last-punch-'.$data['fromDate'].'-to-'.$data['toDate'].'.pdf');
     }
 
     private function reportData(Request $request): array

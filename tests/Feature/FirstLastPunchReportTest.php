@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\FirstLastPunchReportController;
+use App\Models\User;
 use App\Support\DailyPunches;
+use App\Support\PermissionCatalog;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -89,5 +92,34 @@ class FirstLastPunchReportTest extends TestCase
         $this->assertStringContainsString('05:00:00 PM', $csv);
         $this->assertStringNotContainsString('Faculty One', $csv);
         $this->assertStringNotContainsString('Student', $csv);
+    }
+
+    public function test_pdf_uses_the_same_filters_and_includes_all_matching_pages(): void
+    {
+        for ($i = 10; $i < 61; $i++) {
+            DB::table('tblRosterPerson')->insert(['RosterPersonID' => $i, 'PersonName' => 'Staff '.$i, 'EmployeeCode' => 'E-'.$i, 'ZKUserID' => (string) (1000 + $i), 'CampusRole' => 'Staff', 'DepartmentID' => 1, 'DesignationID' => 1]);
+            DB::table('tblAttendanceLog')->insert(['EmployeeID' => 1000 + $i, 'PunchTime' => '2026-11-26 09:00:00']);
+        }
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('a4', 'landscape')->andReturnSelf();
+        $pdf->shouldReceive('download')->once()->with('first-last-punch-2026-11-26-to-2026-11-26.pdf')->andReturn(response('pdf'));
+        Pdf::shouldReceive('loadView')->once()->withArgs(function ($view, $data) {
+            $this->assertSame('reports.first-last-punch-pdf', $view);
+            $this->assertCount(52, $data['rows']);
+            $this->assertSame(['Employee'], $data['rows']->pluck('type')->unique()->values()->all());
+            $this->assertSame('05:00:00 PM', $data['rows']->firstWhere('name', 'Staff Two')['last']);
+            return true;
+        })->andReturn($pdf);
+
+        $response = app(FirstLastPunchReportController::class)->exportPdf(Request::create('/', 'GET', ['from_date' => '2026-11-26', 'to_date' => '2026-11-26', 'type' => 'Staff']));
+        $this->assertSame('pdf', $response->getContent());
+    }
+
+    public function test_pdf_route_requires_report_download_permission(): void
+    {
+        $this->assertSame('report.download', PermissionCatalog::forRoute('reports.first-last-punch.pdf'));
+        $user = new User(['name' => 'Restricted', 'role' => 'employee']);
+        $user->permission_overrides = '{"attendance.view":true,"report.download":false}';
+        $this->actingAs($user)->get(route('reports.first-last-punch.pdf'))->assertForbidden();
     }
 }

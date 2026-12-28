@@ -154,6 +154,7 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/reports/morning-yesterday-out', [\App\Http\Controllers\MorningYesterdayOutReportController::class, 'index'])->name('reports.morning-yesterday-out');
     Route::get('dashboard/reports/first-last-punch', [\App\Http\Controllers\FirstLastPunchReportController::class, 'index'])->name('reports.first-last-punch');
     Route::get('dashboard/reports/first-last-punch/csv', [\App\Http\Controllers\FirstLastPunchReportController::class, 'export'])->name('reports.first-last-punch.csv');
+    Route::get('dashboard/reports/first-last-punch/pdf', [\App\Http\Controllers\FirstLastPunchReportController::class, 'exportPdf'])->name('reports.first-last-punch.pdf');
     Route::get('dashboard/reports/makeup-classes', [\App\Http\Controllers\MakeupClassReportController::class, 'index'])->name('reports.makeup-classes');
     Route::get('dashboard/reports/makeup-classes/csv', [\App\Http\Controllers\MakeupClassReportController::class, 'export'])->name('reports.makeup-classes.csv');
     Route::get('dashboard/reports/teacher-class-load', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'index'])->name('reports.teacher-class-load');
