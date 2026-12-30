@@ -172,6 +172,17 @@ class MakeupClassImportTest extends TestCase
         $this->assertStringContainsString('No exit punch recorded', $html);
     }
 
+    public function test_roster_form_allows_no_employee_and_shows_pdf_export(): void
+    {
+        $this->actingAs($this->actor(['report.view'=>true, 'report.download'=>true]));
+        $html = view('roster.reports.index', ['rows'=>collect(), 'summary'=>collect(), 'fromDate'=>'2026-11-30', 'toDate'=>'2026-11-30', 'people'=>collect(), 'personIds'=>collect(), 'errors'=>new \Illuminate\Support\ViewErrorBag()])->render();
+        $document = new \DOMDocument(); @$document->loadHTML($html);
+        $select = (new \DOMXPath($document))->query('//*[@id="roster-employees"]')->item(0);
+        $this->assertFalse($select->hasAttribute('required'));
+        $this->assertStringContainsString('Export PDF', $html);
+        $this->assertStringContainsString('Leave empty for all faculty and employees', $html);
+    }
+
     public function test_generated_excel_template_and_excel_date_time_values_import(): void
     {
         $actor = $this->actor(['makeup.add' => true]);

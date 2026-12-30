@@ -9,16 +9,16 @@
 <div class="space-y-6">
     <div>
         <h1 class="text-2xl font-bold">Roster Attendance Report</h1>
-        <p class="text-sm text-slate-500">Select employees to review their assigned roster duties and attendance.</p>
+        <p class="text-sm text-slate-500">Review roster duties and attendance. Employee selection is optional.</p>
     </div>
 
     <form class="rounded-xl border bg-white p-5">
         <div class="grid gap-3 md:grid-cols-4">
             <div><label class="text-xs font-semibold">From date</label><input type="date" name="from_date" value="{{ $fromDate }}" class="mt-1 w-full rounded border p-2"></div>
             <div><label class="text-xs font-semibold">To date</label><input type="date" name="to_date" value="{{ $toDate }}" class="mt-1 w-full rounded border p-2"></div>
-            <div><label for="roster-employees" class="text-xs font-semibold">Employees</label><select id="roster-employees" name="RosterPersonIDs[]" multiple required class="mt-1 w-full rounded border p-2">@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected($personIds->contains((int) $person->RosterPersonID))>{{ $person->PersonName }}{{ $person->EmployeeCode ? ' — '.$person->EmployeeCode : '' }} · {{ $person->RoleName }}{{ $person->Status ? '' : ' (Inactive)' }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">Search by name or employee ID. Select or remove any number of employees.</p></div>
+            <div><label for="roster-employees" class="text-xs font-semibold">Employees (optional)</label><select id="roster-employees" name="RosterPersonIDs[]" multiple class="mt-1 w-full rounded border p-2">@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected($personIds->contains((int) $person->RosterPersonID))>{{ $person->PersonName }}{{ $person->EmployeeCode ? ' — '.$person->EmployeeCode : '' }} · {{ $person->RoleName }}{{ $person->Status ? '' : ' (Inactive)' }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">Leave empty for all faculty and employees, or search by name or employee ID.</p></div>
             @include('partials.report-filters', ['showReportFilters' => ['department', 'subject', 'room']])
-            <div class="self-end flex gap-2"><button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">Filter report</button>@if($personIds->isNotEmpty() && auth()->user()->hasPermission('report.download'))<a href="{{ route('reports.roster-attendance.pdf', request()->query()) }}" class="rounded-lg bg-red-600 px-5 py-2 text-white">Export PDF</a>@endif</div>
+            <div class="self-end flex gap-2"><button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">Filter report</button>@if(auth()->user()->hasPermission('report.download'))<a href="{{ route('reports.roster-attendance.pdf', request()->query()) }}" class="rounded-lg bg-red-600 px-5 py-2 text-white">Export PDF</a>@endif</div>
         </div>
     </form>
 
@@ -28,7 +28,7 @@
             @forelse($summary as $item)
             <tr class="border-t"><td class="p-3 font-medium">{{ $item['PersonName'] }}<div class="text-xs text-slate-500">{{ $item['RoleName'] }}</div></td><td class="p-3">{{ $item['Scheduled'] }}</td><td class="p-3 text-green-700">{{ $item['Present'] }}</td><td class="p-3 text-amber-700">{{ $item['Proxy'] }}</td><td class="p-3">{{ $item['Late'] }}</td><td class="p-3">{{ $item['EarlyOut'] }}</td><td class="p-3">{{ $item['NoPunchOut'] }}</td><td class="p-3 text-red-600">{{ $item['Absent'] }}</td><td class="p-3">{{ number_format((float) $item['ScheduledMinutes'], 2) }} min</td><td class="p-3">{{ number_format((float) $item['ActualMinutes'], 2) }} min</td><td class="p-3 font-semibold text-red-600">{{ number_format((float) $item['ShortMinutes'], 2) }} min</td></tr>
             @empty
-            <tr><td colspan="11" class="p-8 text-center text-slate-500">{{ $personIds->isEmpty() ? 'Select one or more employees to view their roster attendance.' : 'No roster duties found for the selected employees in this period.' }}</td></tr>
+            <tr><td colspan="11" class="p-8 text-center text-slate-500">No roster duties found for the selected filters in this period.</td></tr>
             @endforelse
         </tbody></table></div>
     </div>

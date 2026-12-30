@@ -16,27 +16,35 @@ class RosterReportController extends Controller
         $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'RosterPersonIDs' => ['nullable', 'array'], 'RosterPersonIDs.*' => ['integer', 'exists:tblRosterPerson,RosterPersonID']]);
         $fromDate = $request->input('from_date', now()->toDateString());
         $toDate = $request->input('to_date', $fromDate);
-        $personIds = collect($request->input('RosterPersonIDs', []))->map(fn ($id) => (int) $id)->unique()->values();
-        $rows = $personIds->isNotEmpty() ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()), $filters) : collect();
+        $personIds = collect($request->input('RosterPersonIDs') ?? [])->map(fn ($id) => (int) $id)->unique()->values();
+        $rows = $this->attendanceRows($fromDate, $toDate, $this->peopleFilter($personIds), $filters);
         $summary = $this->summaryFor($rows);
 
-        $people = DB::table('tblRosterPerson')->where('CampusRole', '!=', 'Student')->orderBy('PersonName')->get(['RosterPersonID', 'PersonName', 'EmployeeCode', 'RoleName', 'Status']);
+        $people = DB::table('tblRosterPerson')->where(fn ($q) => $q->where('CampusRole', '!=', 'Student')->orWhereNull('CampusRole'))->orderBy('PersonName')->get(['RosterPersonID', 'PersonName', 'EmployeeCode', 'RoleName', 'Status']);
         return view('roster.reports.index', compact('rows', 'summary', 'fromDate', 'toDate', 'people', 'personIds'));
     }
 
     public function exportPdf(Request $request)
     {
         $filters = ReportFilters::validate($request);
-        $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'RosterPersonIDs' => ['required', 'array', 'min:1'], 'RosterPersonIDs.*' => ['integer', 'exists:tblRosterPerson,RosterPersonID']]);
+        $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'RosterPersonIDs' => ['nullable', 'array'], 'RosterPersonIDs.*' => ['integer', 'exists:tblRosterPerson,RosterPersonID']]);
         $fromDate = $request->input('from_date', now()->toDateString());
         $toDate = $request->input('to_date', $fromDate);
-        $personIds = collect($request->input('RosterPersonIDs'))->map(fn ($id) => (int) $id)->unique()->values();
-        $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()), $filters);
+        $personIds = collect($request->input('RosterPersonIDs') ?? [])->map(fn ($id) => (int) $id)->unique()->values();
+        $rows = $this->attendanceRows($fromDate, $toDate, $this->peopleFilter($personIds), $filters);
         $summary = $this->summaryFor($rows);
         $selectedPeople = DB::table('tblRosterPerson')->whereIn('RosterPersonID', $personIds->all())->orderBy('PersonName')->get(['PersonName', 'EmployeeCode']);
         return Pdf::loadView('roster.reports.pdf', compact('rows', 'summary', 'fromDate', 'toDate', 'selectedPeople'))
             ->setPaper('a4', 'landscape')
             ->download("roster-attendance-{$fromDate}-to-{$toDate}.pdf");
+    }
+
+    private function peopleFilter($personIds): \Closure
+    {
+        return function ($query) use ($personIds) {
+            $query->where(fn ($q) => $q->where('p.CampusRole', '!=', 'Student')->orWhereNull('p.CampusRole'));
+            if ($personIds->isNotEmpty()) $query->whereIn('ra.RosterPersonID', $personIds->all());
+        };
     }
 
     protected function summaryFor($rows)

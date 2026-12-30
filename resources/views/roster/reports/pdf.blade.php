@@ -9,7 +9,7 @@ table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { 
 @include('partials.report-header')
 
 <h1>Roster Attendance Report</h1>
-<p>Period: {{ \Carbon\Carbon::parse($fromDate)->format('d M Y') }} to {{ \Carbon\Carbon::parse($toDate)->format('d M Y') }} | Employees: {{ $selectedPeople->map(fn ($person) => $person->PersonName.($person->EmployeeCode ? ' ('.$person->EmployeeCode.')' : ''))->join(', ') }}</p>
+<p>Period: {{ \Carbon\Carbon::parse($fromDate)->format('d M Y') }} to {{ \Carbon\Carbon::parse($toDate)->format('d M Y') }} | Employees: {{ $selectedPeople->isEmpty() ? 'All faculty and employees' : $selectedPeople->map(fn ($person) => $person->PersonName.($person->EmployeeCode ? ' ('.$person->EmployeeCode.')' : ''))->join(', ') }}</p>
 
 <h3>Faculty Summary</h3>
 <table><thead><tr><th>Person / Role</th><th>Duties</th><th>Present</th><th>Proxy</th><th>Late</th><th>Early Out</th><th>No Out</th><th>Absent</th><th>Scheduled</th><th>Actual</th><th>Short</th></tr></thead><tbody>

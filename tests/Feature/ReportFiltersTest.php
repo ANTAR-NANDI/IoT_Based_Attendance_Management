@@ -46,7 +46,7 @@ class ReportFiltersTest extends TestCase
             public array $matched = [];
             public function attendanceRows(string $fromDate, string $toDate, ?callable $filter = null, array $reportFilters = [])
             {
-                $query = DB::table('tblRosterAssignment as ra');
+                $query = DB::table('tblRosterAssignment as ra')->join('tblRosterPerson as p', 'p.RosterPersonID', '=', 'ra.RosterPersonID');
                 if ($filter) $filter($query);
                 ReportFilters::apply($query, $reportFilters);
                 $this->matched = $query->pluck('RosterAssignmentID')->all();
@@ -62,5 +62,34 @@ class ReportFiltersTest extends TestCase
         Pdf::shouldReceive('loadView')->once()->andReturn($pdf);
         $controller->exportPdf(Request::create('/', 'GET', $params));
         $this->assertSame([1], $controller->matched);
+    }
+
+    public function test_roster_page_and_pdf_allow_no_employee_and_exclude_students(): void
+    {
+        DB::table('tblRosterPerson')->insert(['RosterPersonID'=>3, 'PersonName'=>'Student', 'CampusRole'=>'Student', 'Status'=>1]);
+        DB::table('tblRosterAssignment')->insert(['RosterAssignmentID'=>6, 'DepartmentID'=>1, 'SubjectID'=>1, 'RosterPersonID'=>3, 'RosterLocationID'=>1]);
+        $controller = new class extends RosterReportController {
+            public array $matched = [];
+            public function attendanceRows(string $fromDate, string $toDate, ?callable $filter = null, array $reportFilters = [])
+            {
+                $query = DB::table('tblRosterAssignment as ra')->join('tblRosterPerson as p', 'p.RosterPersonID', '=', 'ra.RosterPersonID');
+                if ($filter) $filter($query);
+                ReportFilters::apply($query, $reportFilters);
+                $this->matched = $query->pluck('ra.RosterAssignmentID')->all();
+                return collect();
+            }
+        };
+        $params = ['from_date'=>'2026-12-30', 'to_date'=>'2026-12-30', 'filter_department'=>1, 'filter_subject'=>1, 'filter_room'=>1];
+        $controller->index(Request::create('/', 'GET', $params));
+        $this->assertSame([1, 3], $controller->matched);
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('a4', 'landscape')->andReturnSelf();
+        $pdf->shouldReceive('download')->once()->andReturn(response('pdf'));
+        Pdf::shouldReceive('loadView')->once()->withArgs(function ($view, $data) {
+            $this->assertTrue($data['selectedPeople']->isEmpty());
+            return true;
+        })->andReturn($pdf);
+        $controller->exportPdf(Request::create('/', 'GET', $params));
+        $this->assertSame([1, 3], $controller->matched);
     }
 }
