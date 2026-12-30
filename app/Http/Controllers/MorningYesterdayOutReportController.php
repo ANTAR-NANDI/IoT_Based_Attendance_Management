@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReportFilters;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class MorningYesterdayOutReportController extends Controller
 {
     public function index(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate(['date' => ['nullable', 'date']]);
         $date = Carbon::parse($request->input('date') ?: now()->toDateString())->startOfDay();
         $yesterday = $date->copy()->subDay();
@@ -18,6 +21,8 @@ class MorningYesterdayOutReportController extends Controller
             ->leftJoin('tblDepartment as d', 'd.DepartmentID', '=', 'p.DepartmentID')
             ->where('p.Status', 1)
             ->whereIn('p.CampusRole', ['Faculty', 'Staff'])
+            ->when(!empty($filters['filter_department']), fn ($q) => $q->where('p.DepartmentID', $filters['filter_department']))
+            ->when(!empty($filters['filter_teacher']), fn ($q) => $q->where('p.RosterPersonID', $filters['filter_teacher']))
             ->orderBy('p.PersonName')
             ->get(['p.PersonName', 'p.EmployeeCode', 'p.ZKUserID', 'p.CampusRole', 'd.DepartmentName']);
 
@@ -40,5 +45,11 @@ class MorningYesterdayOutReportController extends Controller
         });
 
         return view('reports.morning-yesterday-out', compact('date', 'yesterday', 'rows'));
+    }
+
+    public function exportPdf(Request $request)
+    {
+        $data = $this->index($request)->getData();
+        return Pdf::loadView('reports.morning-yesterday-out-pdf', $data)->setPaper('a4', 'landscape')->download('morning-yesterday-out-'.$data['date']->toDateString().'.pdf');
     }
 }

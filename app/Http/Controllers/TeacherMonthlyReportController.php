@@ -5,11 +5,14 @@ namespace App\Http\Controllers;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReportFilters;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class TeacherMonthlyReportController extends RosterReportController
 {
     public function index(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate([
             'month' => ['nullable', 'date_format:Y-m'],
             'RosterPersonID' => ['nullable', 'exists:tblRosterPerson,RosterPersonID'],
@@ -32,7 +35,7 @@ class TeacherMonthlyReportController extends RosterReportController
             if ($request->filled('RosterPersonID')) {
                 $query->where('ra.RosterPersonID', $request->RosterPersonID);
             }
-        });
+        }, $filters);
 
         $summary = $rows->groupBy('RosterPersonID')->map(function ($teacherRows) {
             $countedRows = $teacherRows->where('Status', '!=', 'Holiday');
@@ -50,5 +53,11 @@ class TeacherMonthlyReportController extends RosterReportController
         })->sortBy('PersonName')->values();
 
         return view('roster.reports.teacher-monthly', compact('month', 'fromDate', 'toDate', 'teachers', 'rows', 'summary'));
+    }
+
+    public function exportPdf(Request $request)
+    {
+        $data = $this->index($request)->getData();
+        return Pdf::loadView('roster.reports.teacher-monthly-pdf', $data)->setPaper('a4', 'landscape')->download('faculty-monthly-'.$data['month'].'.pdf');
     }
 }

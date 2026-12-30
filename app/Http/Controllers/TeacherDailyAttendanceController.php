@@ -7,11 +7,13 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Support\DailyPunches;
+use App\Support\ReportFilters;
 
 class TeacherDailyAttendanceController extends Controller
 {
     public function index(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate(['date' => ['nullable', 'date']]);
         $date = $request->input('date', now()->toDateString());
         $settings = DB::table('tblCampusAttendanceSetting as s')
@@ -34,6 +36,8 @@ class TeacherDailyAttendanceController extends Controller
             ->leftJoin('tblDesignation as des', 'p.DesignationID', '=', 'des.DesignationID')
             ->where('p.Status', 1)
             ->where('p.CampusRole', 'Faculty')
+            ->when(!empty($filters['filter_department']), fn ($q) => $q->where('p.DepartmentID', $filters['filter_department']))
+            ->when(!empty($filters['filter_teacher']), fn ($q) => $q->where('p.RosterPersonID', $filters['filter_teacher']))
             ->select('p.RosterPersonID', 'p.PersonName', 'p.EmployeeCode', 'p.ShortName', 'p.ZKUserID', 'd.DepartmentName', 'des.DesignationName')
             ->orderBy('p.PersonName')
             ->get();

@@ -5,11 +5,13 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\ReportFilters;
 
 class RosterTeacherReportController extends RosterReportController
 {
     public function index(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate([
             'from_date' => ['nullable', 'date'],
             'to_date' => ['nullable', 'date', 'after_or_equal:from_date'],
@@ -24,7 +26,7 @@ class RosterTeacherReportController extends RosterReportController
         $personIds = collect($request->input('RosterPersonIDs', []))->map(fn ($id) => (int) $id)->unique()->values();
         $selectedPeople = $people->whereIn('RosterPersonID', $personIds->all())->values();
         $rows = $personIds->isNotEmpty()
-            ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()))
+            ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()), $filters)
             : collect();
         $matrix = $this->scheduleMatrix($rows);
         $counted = $rows->where('Status', '!=', 'Holiday');
@@ -40,6 +42,7 @@ class RosterTeacherReportController extends RosterReportController
 
     public function exportPdf(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate([
             'from_date' => ['required', 'date'],
             'to_date' => ['required', 'date', 'after_or_equal:from_date'],
@@ -50,7 +53,7 @@ class RosterTeacherReportController extends RosterReportController
         $toDate = $request->to_date;
         $personIds = collect($request->RosterPersonIDs)->map(fn ($id) => (int) $id)->unique()->values();
         $selectedPeople = DB::table('tblRosterPerson')->whereIn('RosterPersonID', $personIds)->orderBy('PersonName')->get();
-        $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()));
+        $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()), $filters);
         $matrix = $this->scheduleMatrix($rows);
         $title = 'Faculty-wise Attendance Report';
         $subtitle = $selectedPeople->pluck('PersonName')->join(', ').' - '.\Carbon\Carbon::parse($fromDate)->format('d M Y').' to '.\Carbon\Carbon::parse($toDate)->format('d M Y');

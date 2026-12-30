@@ -6,11 +6,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
+use App\Support\ReportFilters;
 
 class RosterLocationReportController extends RosterReportController
 {
     public function index(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate([
             'from_date' => ['nullable', 'date'],
             'to_date' => ['nullable', 'date', 'after_or_equal:from_date'],
@@ -23,7 +25,7 @@ class RosterLocationReportController extends RosterReportController
         $locationIds = collect($request->input('RosterLocationIDs', []))->map(fn ($id) => (int) $id)->unique()->values();
         $selectedLocations = $locations->whereIn('RosterLocationID', $locationIds->all())->values();
         $rows = $locationIds->isNotEmpty()
-            ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterLocationID', $locationIds->all()))
+            ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterLocationID', $locationIds->all()), $filters)
             : collect();
         $matrix = $this->scheduleMatrix($rows);
 
@@ -32,6 +34,7 @@ class RosterLocationReportController extends RosterReportController
 
     public function exportPdf(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate([
             'from_date' => ['required', 'date'],
             'to_date' => ['required', 'date', 'after_or_equal:from_date'],
@@ -42,7 +45,7 @@ class RosterLocationReportController extends RosterReportController
         $toDate = $request->to_date;
         $locationIds = collect($request->RosterLocationIDs)->map(fn ($id) => (int) $id)->unique()->values();
         $selectedLocations = DB::table('tblRosterLocation')->whereIn('RosterLocationID', $locationIds)->orderBy('LocationName')->get();
-        $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterLocationID', $locationIds->all()));
+        $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterLocationID', $locationIds->all()), $filters);
         $matrix = $this->scheduleMatrix($rows);
         $title = 'Room-wise Attendance Report';
         $subtitle = \Carbon\Carbon::parse($fromDate)->format('d M Y').' to '.\Carbon\Carbon::parse($toDate)->format('d M Y');

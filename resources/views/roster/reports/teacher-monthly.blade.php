@@ -27,7 +27,9 @@
                     @endforeach
                 </select>
             </div>
+            @include('partials.report-filters', ['showReportFilters' => ['department', 'subject', 'room']])
             <div class="self-end"><button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">View monthly report</button></div>
+            @if(auth()->user()->hasPermission('report.download'))<div class="self-end"><a href="{{ route('reports.teacher-monthly.pdf', request()->query()) }}" class="inline-block rounded-lg bg-red-600 px-5 py-2 text-white">Export PDF</a></div>@endif
             <div class="self-end"><a href="{{ route('reports.employee-movement-attendance') }}" class="inline-block rounded-lg bg-emerald-600 px-5 py-2 text-white hover:bg-emerald-700">Movement Attendance</a></div>
         </div>
     </form>

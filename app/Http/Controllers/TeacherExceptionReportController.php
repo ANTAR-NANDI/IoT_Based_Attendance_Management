@@ -6,20 +6,23 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReportFilters;
 
 class TeacherExceptionReportController extends Controller
 {
     public function index(Request $request)
     {
         [$fromDate, $toDate, $teacherId, $locationId] = $this->filters($request);
-        $data = $this->reportData($fromDate, $toDate, $teacherId, $locationId);
+        $filters = ReportFilters::validate($request);
+        $data = $this->reportData($fromDate, $toDate, $teacherId, $locationId, $filters['filter_department'] ?? null);
         return view('roster.reports.teacher-exceptions', $data + compact('fromDate', 'toDate', 'teacherId', 'locationId'));
     }
 
     public function exportPdf(Request $request)
     {
         [$fromDate, $toDate, $teacherId, $locationId] = $this->filters($request);
-        $data = $this->reportData($fromDate, $toDate, $teacherId, $locationId);
+        $filters = ReportFilters::validate($request);
+        $data = $this->reportData($fromDate, $toDate, $teacherId, $locationId, $filters['filter_department'] ?? null);
         return Pdf::loadView('roster.reports.teacher-exceptions-pdf', $data + compact('fromDate', 'toDate'))
             ->setPaper('a4', 'landscape')
             ->download("teacher-exceptions-{$fromDate}-to-{$toDate}.pdf");
@@ -41,7 +44,7 @@ class TeacherExceptionReportController extends Controller
         ];
     }
 
-    private function reportData(string $fromDate, string $toDate, ?int $teacherId, ?int $locationId): array
+    private function reportData(string $fromDate, string $toDate, ?int $teacherId, ?int $locationId, $departmentId = null): array
     {
         $people = DB::table('tblRosterPerson')->where('Status', 1)->orderBy('PersonName')->get(['RosterPersonID', 'PersonName', 'RoleName']);
         $locations = DB::table('tblRosterLocation')->where('Status', 1)->orderBy('LocationName')->get(['RosterLocationID', 'LocationName']);
@@ -53,6 +56,7 @@ class TeacherExceptionReportController extends Controller
             ->whereBetween('log.PunchTime', [Carbon::parse($fromDate)->startOfDay(), Carbon::parse($toDate)->endOfDay()])
             ->when($teacherId, fn ($query) => $query->where('p.RosterPersonID', $teacherId))
             ->when($locationId, fn ($query) => $query->where('l.RosterLocationID', $locationId))
+            ->when($departmentId, fn ($query) => $query->where('p.DepartmentID', $departmentId))
             ->orderBy('log.PunchTime')
             ->select('log.PunchTime', 'log.DeviceID', 'p.RosterPersonID', 'p.PersonName', 'p.RoleName', 'd.DepartmentName', 'l.RosterLocationID', 'l.LocationName')
             ->get();

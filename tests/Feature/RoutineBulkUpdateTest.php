@@ -90,6 +90,39 @@ class RoutineBulkUpdateTest extends TestCase
         $this->assertEquals(1, $snapshot['RosterPersonID']);
     }
 
+    public function test_current_start_and_end_filters_match_independently_to_the_minute(): void
+    {
+        DB::table('tblRosterAssignment')->where('RosterAssignmentID', 102)->update(['StartTime'=>'09:00:30']);
+        $controller = app(RoutineBulkUpdateController::class);
+        $matched = $controller->edit($this->request(['filter_start_time'=>'09:00', 'filter_end_time'=>'10:00'], 'GET'))->getData();
+        $this->assertSame([101, 102], $matched['rows']->pluck('RosterAssignmentID')->all());
+        $this->assertSame('09:00', $matched['filters']['filter_start_time']);
+        $this->assertSame('10:00', $matched['filters']['filter_end_time']);
+        $user = new User(['name' => 'Admin', 'role' => 'superadmin']); $user->id = 1;
+        $this->actingAs($user)->get(route('roster.assignments.bulk.edit', $this->filters() + ['filter_start_time'=>'09:00', 'filter_end_time'=>'10:00']))
+            ->assertOk()->assertSee('Current start time')->assertSee('Current end time')
+            ->assertSee('name="filter_start_time" value="09:00"', false)->assertSee('name="filter_end_time" value="10:00"', false);
+        $this->assertCount(0, $controller->edit($this->request(['filter_start_time'=>'09:00', 'filter_end_time'=>'11:00'], 'GET'))->getData()['rows']);
+        $this->assertCount(2, $controller->edit($this->request(['filter_end_time'=>'10:00'], 'GET'))->getData()['rows']);
+        $this->assertCount(0, $controller->edit($this->request(['filter_start_time'=>'11:00'], 'GET'))->getData()['rows']);
+        $this->expectException(ValidationException::class);
+        $controller->edit($this->request(['filter_start_time'=>'25:00'], 'GET'));
+    }
+
+    public function test_current_time_filter_is_enforced_on_update(): void
+    {
+        $controller = app(RoutineBulkUpdateController::class);
+        try {
+            $controller->update($this->request(['filter_start_time'=>'11:00', 'selected_json'=>$this->selection([101]), 'new_faculty_id'=>3]));
+            $this->fail('Expected time filter mismatch');
+        } catch (ValidationException $e) {
+            $this->assertStringContainsString('no longer matches', $e->getMessage());
+        }
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>101, 'RosterPersonID'=>1]);
+        $controller->update($this->request(['filter_start_time'=>'09:00', 'filter_end_time'=>'10:00', 'selected_json'=>$this->selection([101]), 'new_faculty_id'=>3]));
+        $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>101, 'RosterPersonID'=>3]);
+    }
+
     public function test_only_selected_primary_id_changes_and_other_fields_are_preserved(): void
     {
         $request = $this->request(['selected_json' => $this->selection([101]), 'new_faculty_id' => 3, 'new_start_time' => '13:30', 'new_end_time' => '14:30']);

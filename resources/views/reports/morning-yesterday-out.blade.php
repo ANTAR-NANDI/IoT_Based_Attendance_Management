@@ -8,7 +8,9 @@
     </div>
     <form method="GET" class="flex flex-wrap items-end gap-4 rounded-xl border bg-white p-5">
         <div><label for="report-date" class="block text-sm font-semibold">Morning date</label><input id="report-date" type="date" name="date" value="{{ $date->toDateString() }}" required class="mt-1 rounded border p-2"></div>
+        @include('partials.report-filters', ['showReportFilters' => ['department', 'teacher']])
         <button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">View report</button>
+        @if(auth()->user()->hasPermission('report.download'))<a href="{{ route('reports.morning-yesterday-out.pdf', request()->query()) }}" class="rounded-lg bg-red-600 px-5 py-2 text-white">Export PDF</a>@endif
     </form>
     <div class="overflow-hidden rounded-xl border bg-white shadow-sm">
         <div class="overflow-x-auto"><table class="min-w-full text-sm">

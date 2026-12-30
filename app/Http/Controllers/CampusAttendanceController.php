@@ -6,6 +6,8 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Support\DailyPunches;
+use App\Support\ReportFilters;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class CampusAttendanceController extends Controller
 {
@@ -46,6 +48,7 @@ class CampusAttendanceController extends Controller
 
     public function report(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate(['date' => ['nullable', 'date']]);
         $date = $request->input('date', now()->toDateString());
         $settings = DB::table('tblCampusAttendanceSetting as s')
@@ -61,6 +64,8 @@ class CampusAttendanceController extends Controller
             ->leftJoin('tblDesignation as des', 'p.DesignationID', '=', 'des.DesignationID')
             ->where('p.Status', 1)
             ->where('p.CampusRole', '!=', 'Student')
+            ->when(!empty($filters['filter_department']), fn ($q) => $q->where('p.DepartmentID', $filters['filter_department']))
+            ->when(!empty($filters['filter_teacher']), fn ($q) => $q->where('p.RosterPersonID', $filters['filter_teacher']))
             ->select('p.*', 'd.DepartmentName as SelectedDepartment', 'des.DesignationName as SelectedDesignation')
             ->orderBy('p.PersonName')
             ->get();
@@ -120,6 +125,12 @@ class CampusAttendanceController extends Controller
         ];
 
         return view('campus-attendance.report', compact('date', 'settings', 'deadline', 'rows', 'summary'));
+    }
+
+    public function exportPdf(Request $request)
+    {
+        $data = $this->report($request)->getData();
+        return Pdf::loadView('campus-attendance.report-pdf', $data)->setPaper('a4', 'landscape')->download('campus-attendance-'.$data['date'].'.pdf');
     }
 
     public function saveApproval(Request $request, int $personId)

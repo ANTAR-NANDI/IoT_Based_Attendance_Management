@@ -70,6 +70,7 @@ class FirstLastPunchReportTest extends TestCase
         $this->assertSame(460, $staff['elapsed']);
         $this->assertSame('Confirmed Present', $staff['status']);
         $this->assertSame(['Staff Two'], $this->report(['from_date' => '2026-11-26', 'to_date' => '2026-11-26', 'type' => 'Staff', 'search' => 'E-2'])->pluck('name')->all());
+        $this->assertSame(['Faculty One'], $this->report(['from_date' => '2026-11-26', 'to_date' => '2026-11-26', 'filter_teacher' => 1])->pluck('name')->all());
         $this->assertCount(0, $this->report(['from_date' => '2026-11-26', 'to_date' => '2026-11-26', 'search' => 'Student']));
     }
 

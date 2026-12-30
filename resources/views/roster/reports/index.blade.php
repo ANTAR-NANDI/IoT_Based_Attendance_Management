@@ -17,7 +17,8 @@
             <div><label class="text-xs font-semibold">From date</label><input type="date" name="from_date" value="{{ $fromDate }}" class="mt-1 w-full rounded border p-2"></div>
             <div><label class="text-xs font-semibold">To date</label><input type="date" name="to_date" value="{{ $toDate }}" class="mt-1 w-full rounded border p-2"></div>
             <div><label for="roster-employees" class="text-xs font-semibold">Employees</label><select id="roster-employees" name="RosterPersonIDs[]" multiple required class="mt-1 w-full rounded border p-2">@foreach($people as $person)<option value="{{ $person->RosterPersonID }}" @selected($personIds->contains((int) $person->RosterPersonID))>{{ $person->PersonName }}{{ $person->EmployeeCode ? ' — '.$person->EmployeeCode : '' }} · {{ $person->RoleName }}{{ $person->Status ? '' : ' (Inactive)' }}</option>@endforeach</select><p class="mt-1 text-xs text-slate-500">Search by name or employee ID. Select or remove any number of employees.</p></div>
-            <div class="self-end flex gap-2"><button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">Filter report</button>@if($personIds->isNotEmpty())<a href="{{ route('reports.roster-attendance.pdf', request()->query()) }}" class="rounded-lg bg-red-600 px-5 py-2 text-white">Export PDF</a>@endif</div>
+            @include('partials.report-filters', ['showReportFilters' => ['department', 'subject', 'room']])
+            <div class="self-end flex gap-2"><button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">Filter report</button>@if($personIds->isNotEmpty() && auth()->user()->hasPermission('report.download'))<a href="{{ route('reports.roster-attendance.pdf', request()->query()) }}" class="rounded-lg bg-red-600 px-5 py-2 text-white">Export PDF</a>@endif</div>
         </div>
     </form>
 

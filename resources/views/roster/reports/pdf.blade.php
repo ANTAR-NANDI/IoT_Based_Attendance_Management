@@ -41,13 +41,8 @@ table { width: 100%; border-collapse: collapse; margin: 10px 0 18px; } th, td { 
 @endif
 </td>
 <td>{{ $row['CheckIn'] ?? '-' }} - {{ $row['CheckOut'] ?? ($row['CheckIn'] ? 'No exit punch recorded' : '-') }}</td>
-<td>{{ $row['Status'] }}
-@if($row['LateMinutes'] !== null)
-<br><span class="small">Late {{ $row['LateMinutes'] }} min</span>
-@endif
-@if($row['EarlyOutMinutes'] !== null)
-<br><span class="small">Early out {{ ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)) < 60 ? ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)).' sec' : number_format((float) $row['EarlyOutMinutes'], 2).' min' }}</span>
-@endif
+<td>@if($row['Status'] !== 'Present'){{ $row['Status'] }}<br>@endif
+<span class="small">Late By: {{ ($row['LateByMinutes'] ?? null) !== null ? number_format((float) $row['LateByMinutes'], 2).' min' : 'N/A' }}<br>Early Out: {{ ($row['EarlyByMinutes'] ?? null) !== null ? number_format((float) $row['EarlyByMinutes'], 2).' min' : 'N/A' }}</span>
 </td>
 <td>{{ $row['ShortMinutes'] === null ? 'N/A' : number_format((float) $row['ShortMinutes'], 2).' min' }}</td>
 </tr>

@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReportFilters;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class EmployeeMovementAttendanceController extends Controller
 {
@@ -15,6 +17,7 @@ class EmployeeMovementAttendanceController extends Controller
      */
     public function index(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate([
             'RosterPersonID' => ['nullable', 'exists:tblRosterPerson,RosterPersonID'],
             'from_date' => ['nullable', 'date'],
@@ -26,6 +29,7 @@ class EmployeeMovementAttendanceController extends Controller
         $employees = DB::table('tblRosterPerson as p')
             ->leftJoin('tblDepartment as d', 'd.DepartmentID', '=', 'p.DepartmentID')
             ->where('p.CampusRole', '!=', 'Student')
+            ->when(!empty($filters['filter_department']), fn ($q) => $q->where('p.DepartmentID', $filters['filter_department']))
             ->orderBy('p.PersonName')
             ->get(['p.RosterPersonID', 'p.PersonName', 'p.EmployeeCode', 'p.ZKUserID', 'p.CampusRole', 'p.Status', 'd.DepartmentName']);
 
@@ -60,5 +64,19 @@ class EmployeeMovementAttendanceController extends Controller
         return view('roster.reports.employee-movement-attendance', compact(
             'employees', 'employee', 'fromDate', 'toDate', 'movements', 'dailyAttendance'
         ));
+    }
+
+    public function exportPdf(Request $request)
+    {
+        $data = $this->index($request)->getData();
+        $employee = $data['employee'];
+        abort_unless($employee, 422, 'Select a faculty or employee.');
+        $data['movements'] = !$employee->ZKUserID ? collect() : DB::table('tblAttendanceLog as log')
+            ->leftJoin('tblDevice as device', 'device.DeviceID', '=', 'log.DeviceID')
+            ->where('log.EmployeeID', $employee->ZKUserID)
+            ->whereBetween('log.PunchTime', [Carbon::parse($data['fromDate'])->startOfDay(), Carbon::parse($data['toDate'])->endOfDay()])
+            ->select('log.PunchTime', 'log.PunchState', 'log.VerifyMode', 'log.WorkCode', 'log.DeviceSerialNo', 'device.DeviceName')
+            ->orderByDesc('log.PunchTime')->get();
+        return Pdf::loadView('reports.employee-movement-pdf', $data)->setPaper('a4', 'landscape')->download('movement-attendance-'.$data['fromDate'].'-to-'.$data['toDate'].'.pdf');
     }
 }

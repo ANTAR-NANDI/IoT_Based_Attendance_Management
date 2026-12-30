@@ -35,6 +35,7 @@
                 </select>
                 <p class="mt-1 text-xs text-slate-500">Search and select one or more rooms. Inactive rooms are included for historical reports.</p>
             </div>
+            @include('partials.report-filters', ['showReportFilters' => ['department', 'subject', 'teacher']])
             <div class="self-end">
                 <button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">View room report</button>
                 @if($selectedLocations->isNotEmpty() && auth()->user()->hasPermission('report.export'))

@@ -119,6 +119,26 @@ class MakeupClassImportTest extends TestCase
         $actor = $this->actor(['report.view' => true]);
         $this->actingAs($actor)->get(route('reports.makeup-classes'))->assertOk();
         $this->get(route('reports.makeup-classes.csv'))->assertForbidden();
+        $this->get(route('reports.makeup-classes.pdf'))->assertForbidden();
+    }
+
+    public function test_makeup_pdf_uses_the_same_subject_and_room_filters_as_the_page(): void
+    {
+        $actor = $this->actor(['makeup.add' => true, 'report.view' => true, 'report.download' => true]);
+        $csv = $this->header()."2026-11-30,00123,1,1,1,1,1,09:00,10:00,1,Selected\n2026-12-01,T-2,1,1,1,,,10:00,11:00,1,Other\n";
+        $this->actingAs($actor)->post(route('makeup-classes.import.store'), ['makeup_file' => $this->upload($csv)])->assertSessionHas('success');
+        $pdf = \Mockery::mock(\Barryvdh\DomPDF\PDF::class);
+        $pdf->shouldReceive('setPaper')->once()->with('a4', 'landscape')->andReturnSelf();
+        $pdf->shouldReceive('download')->once()->with('makeup-class-report.pdf')->andReturn(response('pdf'));
+        \Barryvdh\DomPDF\Facade\Pdf::shouldReceive('loadView')->once()->withArgs(function ($view, $data) {
+            $this->assertSame('reports.makeup-classes-pdf', $view);
+            $this->assertCount(1, $data['records']);
+            $this->assertSame('Selected', $data['records']->first()->Remarks);
+            return true;
+        })->andReturn($pdf);
+        $filters = ['RosterPersonID'=>1, 'DepartmentID'=>1, 'SubjectID'=>1, 'RosterLocationID'=>1];
+        $this->get(route('reports.makeup-classes', $filters))->assertOk()->assertSee('Selected')->assertDontSee('Other');
+        $this->get(route('reports.makeup-classes.pdf', $filters))->assertOk()->assertSee('pdf');
     }
 
     public function test_roster_report_and_pdf_identify_regular_and_makeup_classes(): void
@@ -135,6 +155,21 @@ class MakeupClassImportTest extends TestCase
             $this->assertStringContainsString('Exam Duty', $html);
         }
         $this->assertSame('Rescheduled Class', \App\Support\ClassTypeLabel::forAssignment('Rescheduled Class'));
+    }
+
+    public function test_roster_pdf_exports_punch_deviations_without_present_status_line(): void
+    {
+        $row = ['RosterDate' => '2026-11-30', 'PersonName' => 'Teacher One', 'RoleName' => 'Faculty', 'SubjectName' => 'Programming', 'SubjectCode' => 'CSE101', 'SubjectSection' => '', 'AcademicDepartmentName' => 'CSE', 'BatchName' => null, 'AcademicSession' => null, 'AcademicSemester' => null, 'ActualPerson' => 'Teacher One', 'LocationName' => 'Room 1', 'Start' => '09:00 AM', 'End' => '10:00 AM', 'CheckIn' => '09:05 AM', 'CheckOut' => '09:45 AM', 'Status' => 'Present', 'LateByMinutes' => 5, 'EarlyByMinutes' => 15, 'ShortMinutes' => 20, 'AssignmentType' => 'Class Duty'];
+        $matrix = collect([['Date' => '2026-11-30', 'Start' => '09:00 AM', 'End' => '10:00 AM', 'rooms' => [1 => [$row]]]]);
+        $html = view('roster.reports.room-matrix-pdf', ['matrix' => $matrix, 'selectedLocations' => collect([(object) ['RosterLocationID' => 1, 'LocationName' => 'Room 1']]), 'title' => 'Room attendance', 'subtitle' => 'Period'])->render();
+        $this->assertStringContainsString('Late By: 5.00 min', $html);
+        $this->assertStringContainsString('Early Out: 15.00 min', $html);
+        $this->assertStringNotContainsString('<div class="status">Present', $html);
+        $row['CheckOut'] = null; $row['EarlyByMinutes'] = null;
+        $matrix[0] = ['Date' => '2026-11-30', 'Start' => '09:00 AM', 'End' => '10:00 AM', 'rooms' => [1 => [$row]]];
+        $html = view('roster.reports.room-matrix-pdf', ['matrix' => $matrix, 'selectedLocations' => collect([(object) ['RosterLocationID' => 1, 'LocationName' => 'Room 1']]), 'title' => 'Room attendance', 'subtitle' => 'Period'])->render();
+        $this->assertStringContainsString('Early Out: N/A', $html);
+        $this->assertStringContainsString('No exit punch recorded', $html);
     }
 
     public function test_generated_excel_template_and_excel_date_time_values_import(): void

@@ -15,7 +15,7 @@ class RecordActivity
     {
         $name = $request->route()?->getName() ?? '';
         $method = $request->method();
-        $report = Str::is(['reports.*', 'employee.attendance.report', 'employee.attendance.pdf', 'campus-attendance.report', 'activity.export', 'data-exports.download'], $name);
+        $report = Str::is(['reports.*', 'employee.attendance.report', 'employee.attendance.pdf', 'campus-attendance.report', 'campus-attendance.report.pdf', 'activity.export', 'data-exports.download'], $name);
         $mutation = in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true);
         if (!$mutation && !($method === 'GET' && $report && !Str::endsWith($name, '.subjects'))) return $next($request);
 
@@ -67,7 +67,7 @@ class RecordActivity
             Str::is('holidays.*', $name) => 'Holiday',
             Str::is('makeup-classes.*', $name) => 'Makeup class',
             Str::is('reports.teacher-daily-attendance.corrections.*', $name), $name === 'campus-attendance.approval' => 'Attendance',
-            Str::is('reports.*', $name), Str::is('employee.attendance.*', $name), $name === 'campus-attendance.report' => 'Report',
+            Str::is('reports.*', $name), Str::is('employee.attendance.*', $name), in_array($name, ['campus-attendance.report', 'campus-attendance.report.pdf'], true) => 'Report',
             Str::is('activity.*', $name) => 'Activity log',
             Str::is('data-exports.*', $name) => 'Data export',
             default => 'System',

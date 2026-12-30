@@ -6,16 +6,18 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Barryvdh\DomPDF\Facade\Pdf;
+use App\Support\ReportFilters;
 
 class RosterReportController extends Controller
 {
     public function index(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'RosterPersonIDs' => ['nullable', 'array'], 'RosterPersonIDs.*' => ['integer', 'exists:tblRosterPerson,RosterPersonID']]);
         $fromDate = $request->input('from_date', now()->toDateString());
         $toDate = $request->input('to_date', $fromDate);
         $personIds = collect($request->input('RosterPersonIDs', []))->map(fn ($id) => (int) $id)->unique()->values();
-        $rows = $personIds->isNotEmpty() ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all())) : collect();
+        $rows = $personIds->isNotEmpty() ? $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()), $filters) : collect();
         $summary = $this->summaryFor($rows);
 
         $people = DB::table('tblRosterPerson')->where('CampusRole', '!=', 'Student')->orderBy('PersonName')->get(['RosterPersonID', 'PersonName', 'EmployeeCode', 'RoleName', 'Status']);
@@ -24,11 +26,12 @@ class RosterReportController extends Controller
 
     public function exportPdf(Request $request)
     {
+        $filters = ReportFilters::validate($request);
         $request->validate(['from_date' => ['nullable', 'date'], 'to_date' => ['nullable', 'date', 'after_or_equal:from_date'], 'RosterPersonIDs' => ['required', 'array', 'min:1'], 'RosterPersonIDs.*' => ['integer', 'exists:tblRosterPerson,RosterPersonID']]);
         $fromDate = $request->input('from_date', now()->toDateString());
         $toDate = $request->input('to_date', $fromDate);
         $personIds = collect($request->input('RosterPersonIDs'))->map(fn ($id) => (int) $id)->unique()->values();
-        $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()));
+        $rows = $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->whereIn('ra.RosterPersonID', $personIds->all()), $filters);
         $summary = $this->summaryFor($rows);
         $selectedPeople = DB::table('tblRosterPerson')->whereIn('RosterPersonID', $personIds->all())->orderBy('PersonName')->get(['PersonName', 'EmployeeCode']);
         return Pdf::loadView('roster.reports.pdf', compact('rows', 'summary', 'fromDate', 'toDate', 'selectedPeople'))
@@ -51,7 +54,7 @@ class RosterReportController extends Controller
             })->values();
     }
 
-    public function attendanceRows(string $fromDate, string $toDate, ?callable $filter = null)
+    public function attendanceRows(string $fromDate, string $toDate, ?callable $filter = null, array $reportFilters = [])
     {
         $query = DB::table('tblRosterAssignment as ra')
             ->join('tblRosterPerson as p', 'ra.RosterPersonID', '=', 'p.RosterPersonID')
@@ -67,6 +70,7 @@ class RosterReportController extends Controller
             ->select('ra.*', 'p.PersonName', 'p.RoleName', 'p.CampusRole', 'p.ZKUserID', 'proxy.PersonName as ProxyPersonName', 'proxy.ZKUserID as ProxyZKUserID', 'l.LocationName', 'd.DeviceName', 'dept.DepartmentName as AcademicDepartmentName', 'batch.BatchName', 'batch.Session as AcademicSession', 'batch.Semester as AcademicSemester', 'academicSection.AcademicSectionName', 'subjectGroup.SubjectGroupName', 'subject.Code as SubjectCode', 'subject.SubjectName', 'subject.SubjectSectionID', 'section.SubjectSectionName as SubjectSection')
             ->whereBetween('ra.RosterDate', [$fromDate, $toDate])->where('ra.Status', 'Active');
         if ($filter) $filter($query);
+        ReportFilters::apply($query, $reportFilters);
         $assignments = $query->orderBy('ra.RosterDate')->orderBy('ra.StartTime')->get();
 
         $holidays = DB::table('tblHolidaySetup')
@@ -107,6 +111,8 @@ class RosterReportController extends Controller
         $exitClose = $end->copy()->addMinutes($grace->ExitLateMinutes)->endOfMinute();
         $deviceLogs = ($logs->get($a->DeviceID) ?? collect())->filter(fn ($log) => Carbon::parse($log->PunchTime)->betweenIncluded($entryOpen, $exitClose))->values();
         $result = ['RosterAssignmentID' => $a->RosterAssignmentID, 'MakeupOfRosterAssignmentID' => $a->MakeupOfRosterAssignmentID, 'RosterDate' => $a->RosterDate, 'RosterPersonID' => $a->RosterPersonID, 'RosterLocationID' => $a->RosterLocationID, 'DepartmentID' => $a->DepartmentID, 'BatchID' => $a->BatchID, 'SubjectID' => $a->SubjectID, 'SubjectSectionID' => $a->SubjectSectionID, 'PersonName' => $a->PersonName, 'RoleName' => $a->RoleName, 'ProxyPersonName' => $a->ProxyPersonName, 'LocationName' => $a->LocationName, 'DeviceName' => $a->DeviceName, 'AcademicDepartmentName' => $a->AcademicDepartmentName, 'BatchName' => $a->BatchName, 'AcademicSession' => $a->AcademicSession, 'AcademicSemester' => $a->AcademicSemester, 'SubjectCode' => $a->SubjectCode, 'SubjectName' => $a->SubjectName, 'SubjectSection' => $a->SubjectSection, 'AssignmentType' => $a->AssignmentType, 'Start' => $start->format('h:i A'), 'End' => $end->format('H:i A'), 'StartRaw' => $start->format('H:i:s'), 'EndRaw' => $end->format('H:i:s'), 'CheckIn' => null, 'CheckOut' => null, 'ActualPerson' => null, 'Status' => $holidayName ? 'Holiday' : (now()->lt($start) ? 'Upcoming' : (now()->lte($entryClose) ? 'Running' : 'Absent')), 'HolidayName' => $holidayName, 'ScheduledMinutes' => $holidayName ? 0 : $start->diffInMinutes($end), 'ActualMinutes' => 0, 'ShortMinutes' => $holidayName ? 0 : $start->diffInMinutes($end), 'LateMinutes' => null, 'EarlyOutMinutes' => null, 'EarlyOutSeconds' => null];
+        $result['LateByMinutes'] = null;
+        $result['EarlyByMinutes'] = null;
         $importedSection = collect(explode(' | ', $a->Remarks ?? ''))->first(fn ($part) => str_starts_with($part, 'Section '));
         $result['AcademicSectionName'] = $a->AcademicSectionName ?: ($importedSection ? substr($importedSection, 8) : null);
         $result['AcademicSectionID'] = $a->AcademicSectionID ?? null;
@@ -125,6 +131,8 @@ class RosterReportController extends Controller
             $outs = $personLogs->filter(fn ($log) => Carbon::parse($log->PunchTime)->gt($in) && Carbon::parse($log->PunchTime)->lte($exitClose));
             $out = $outs->isNotEmpty() ? Carbon::parse($outs->last()->PunchTime) : null;
             $result['ActualPerson'] = $candidate['name']; $result['CheckIn'] = $in->format('h:i A'); $result['CheckOut'] = $out?->format('h:i A');
+            $result['LateByMinutes'] = max(0, $in->getTimestamp() - $start->getTimestamp()) / 60;
+            $result['EarlyByMinutes'] = $out ? max(0, $end->getTimestamp() - $out->getTimestamp()) / 60 : null;
             $result['Status'] = $candidate['proxy'] ? 'Proxy' : (($out || $a->AssignmentType === 'Class Duty') ? 'Present' : 'No Punch-out');
             $result['ActualMinutes'] = $out ? $in->diffInMinutes($out) : 0;
             $result['ShortMinutes'] = !$out && $a->AssignmentType === 'Class Duty' ? null : max(0, $result['ScheduledMinutes'] - $result['ActualMinutes']);

@@ -156,12 +156,15 @@ class RoutineBulkUpdateController extends Controller
             'department_id' => ['nullable', 'integer', 'exists:tblDepartment,DepartmentID'],
             'subject_id' => ['nullable', 'integer', 'exists:tblSubject,SubjectID'],
             'faculty_id' => ['nullable', 'integer', 'exists:tblRosterPerson,RosterPersonID'],
+            'filter_start_time' => ['nullable', 'date_format:H:i'],
+            'filter_end_time' => ['nullable', 'date_format:H:i'],
         ]);
         return [
             'from_date' => $data['from_date'] ?? now()->toDateString(),
             'to_date' => $data['to_date'] ?? now()->copy()->endOfMonth()->toDateString(),
             'day' => $data['day'] ?? null, 'department_id' => $data['department_id'] ?? null,
             'subject_id' => $data['subject_id'] ?? null, 'faculty_id' => $data['faculty_id'] ?? null,
+            'filter_start_time' => $data['filter_start_time'] ?? null, 'filter_end_time' => $data['filter_end_time'] ?? null,
         ];
     }
 
@@ -170,6 +173,9 @@ class RoutineBulkUpdateController extends Controller
         $query->whereBetween('ra.RosterDate', [$filters['from_date'], $filters['to_date']])->where('ra.AssignmentType', 'Class Duty')->whereIn('ra.Status', ['Active', 'Hold']);
         foreach (['department_id' => 'DepartmentID', 'subject_id' => 'SubjectID', 'faculty_id' => 'RosterPersonID'] as $filter => $column) {
             if ($filters[$filter] !== null && $filters[$filter] !== '') $query->where('ra.'.$column, $filters[$filter]);
+        }
+        foreach (['filter_start_time' => 'StartTime', 'filter_end_time' => 'EndTime'] as $filter => $column) {
+            if ($filters[$filter] !== null && $filters[$filter] !== '') $query->whereRaw('SUBSTR(ra.'.$column.', 1, 5) = ?', [$filters[$filter]]);
         }
         if ($filters['day'] !== null && $filters['day'] !== '') {
             if (DB::getDriverName() === 'sqlite') $query->whereRaw("strftime('%w', ra.RosterDate) = ?", [(string) $filters['day']]);
@@ -183,6 +189,9 @@ class RoutineBulkUpdateController extends Controller
         if ($f['day'] !== null && $f['day'] !== '' && Carbon::parse($row->RosterDate)->dayOfWeek !== (int) $f['day']) return false;
         foreach (['department_id' => 'DepartmentID', 'subject_id' => 'SubjectID', 'faculty_id' => 'RosterPersonID'] as $filter => $column) {
             if ($f[$filter] !== null && $f[$filter] !== '' && (string) $f[$filter] !== (string) ($row->$column ?? '')) return false;
+        }
+        foreach (['filter_start_time' => 'StartTime', 'filter_end_time' => 'EndTime'] as $filter => $column) {
+            if ($f[$filter] !== null && $f[$filter] !== '' && substr((string) ($row->$column ?? ''), 0, 5) !== $f[$filter]) return false;
         }
         return true;
     }

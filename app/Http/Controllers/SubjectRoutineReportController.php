@@ -6,6 +6,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReportFilters;
 
 class SubjectRoutineReportController extends RosterReportController
 {
@@ -13,7 +14,8 @@ class SubjectRoutineReportController extends RosterReportController
     {
         [$fromDate, $toDate, $subjectId] = $this->filters($request);
         $subjects = $this->subjects();
-        $rows = $subjectId ? $this->rows($fromDate, $toDate, $subjectId) : collect();
+        $filters = ReportFilters::validate($request);
+        $rows = $subjectId ? $this->rows($fromDate, $toDate, $subjectId, $filters) : collect();
         return view('roster.reports.subject-routine', compact('fromDate', 'toDate', 'subjectId', 'subjects', 'rows'));
     }
 
@@ -22,7 +24,7 @@ class SubjectRoutineReportController extends RosterReportController
         [$fromDate, $toDate, $subjectId] = $this->filters($request);
         abort_unless($subjectId, 422, 'Select a subject.');
         $subject = $this->subjects()->firstWhere('SubjectID', $subjectId);
-        $rows = $this->rows($fromDate, $toDate, $subjectId);
+        $rows = $this->rows($fromDate, $toDate, $subjectId, ReportFilters::validate($request));
         return Pdf::loadView('roster.reports.subject-routine-pdf', compact('fromDate', 'toDate', 'subject', 'rows'))
             ->setPaper('a4', 'landscape')->download("subject-routine-{$fromDate}-to-{$toDate}.pdf");
     }
@@ -35,11 +37,11 @@ class SubjectRoutineReportController extends RosterReportController
 
     private function subjects()
     {
-        return DB::table('tblSubject as subject')->join('tblDepartment as dept', 'subject.DepartmentID', '=', 'dept.DepartmentID')->join('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')->orderBy('subject.Code')->orderBy('section.SubjectSectionName')->get(['subject.SubjectID', 'subject.Code', 'subject.SubjectName', 'section.SubjectSectionName', 'dept.DepartmentName']);
+        return DB::table('tblSubject as subject')->leftJoin('tblDepartment as dept', 'subject.DepartmentID', '=', 'dept.DepartmentID')->leftJoin('tblSubjectSection as section', 'subject.SubjectSectionID', '=', 'section.SubjectSectionID')->orderBy('subject.Code')->orderBy('section.SubjectSectionName')->get(['subject.SubjectID', 'subject.Code', 'subject.SubjectName', 'section.SubjectSectionName', 'dept.DepartmentName']);
     }
 
-    private function rows(string $fromDate, string $toDate, int $subjectId)
+    private function rows(string $fromDate, string $toDate, int $subjectId, array $filters = [])
     {
-        return $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->where('ra.SubjectID', $subjectId)->whereIn('ra.AssignmentType', ['Class Duty', 'Makeup Class', 'Rescheduled Class']))->reject(fn ($row) => $row['Status'] === 'Holiday')->values();
+        return $this->attendanceRows($fromDate, $toDate, fn ($query) => $query->where('ra.SubjectID', $subjectId)->whereIn('ra.AssignmentType', ['Class Duty', 'Makeup Class', 'Rescheduled Class']), $filters)->reject(fn ($row) => $row['Status'] === 'Holiday')->values();
     }
 }

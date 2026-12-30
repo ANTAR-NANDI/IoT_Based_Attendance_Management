@@ -35,6 +35,7 @@
                 </select>
                 <p class="mt-1 text-xs text-slate-500">Search by name or faculty ID. Inactive faculties are included for historical reports.</p>
             </div>
+            @include('partials.report-filters', ['showReportFilters' => ['department', 'subject', 'room']])
             <div class="self-end">
                 <button class="rounded-lg bg-indigo-600 px-5 py-2 text-white">View faculty report</button>
                 @if($selectedPeople->isNotEmpty() && auth()->user()->hasPermission('report.export'))

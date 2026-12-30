@@ -32,7 +32,9 @@
             </div>
             <div><label class="text-xs font-semibold text-slate-700">From date</label><input required type="date" name="from_date" value="{{ $fromDate }}" class="mt-1 w-full rounded border p-2"></div>
             <div><label class="text-xs font-semibold text-slate-700">To date</label><input required type="date" name="to_date" value="{{ $toDate }}" class="mt-1 w-full rounded border p-2"></div>
+            @include('partials.report-filters', ['showReportFilters' => ['department']])
             <div class="self-end"><button class="rounded-lg bg-indigo-600 px-5 py-2 text-white hover:bg-indigo-700">View records</button></div>
+            @if($employee && auth()->user()->hasPermission('report.download'))<div class="self-end"><a href="{{ route('reports.employee-movement-attendance.pdf', request()->query()) }}" class="inline-block rounded-lg bg-red-600 px-5 py-2 text-white">Export PDF</a></div>@endif
         </div>
     </form>
 

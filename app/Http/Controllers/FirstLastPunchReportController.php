@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\DailyPunches;
+use App\Support\ReportFilters;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -52,6 +53,7 @@ class FirstLastPunchReportController extends Controller
 
     private function reportData(Request $request): array
     {
+        $filters = ReportFilters::validate($request);
         $input = $request->validate([
             'from_date' => ['nullable', 'date_format:Y-m-d'], 'to_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from_date'],
             'search' => ['nullable', 'string', 'max:100'], 'department' => ['nullable', 'integer', 'exists:tblDepartment,DepartmentID'],
@@ -64,6 +66,7 @@ class FirstLastPunchReportController extends Controller
             ->leftJoin('tblDepartment as d', 'd.DepartmentID', '=', 'p.DepartmentID')
             ->leftJoin('tblDesignation as des', 'des.DesignationID', '=', 'p.DesignationID')
             ->whereIn('p.CampusRole', ['Faculty', 'Staff'])
+            ->when(!empty($filters['filter_teacher']), fn ($q) => $q->where('p.RosterPersonID', $filters['filter_teacher']))
             ->when(!empty($input['department']), fn ($q) => $q->where('p.DepartmentID', $input['department']))
             ->when(!empty($input['type']), fn ($q) => $q->where('p.CampusRole', $input['type']))
             ->when($request->filled('search'), fn ($q) => $q->where(fn ($q) => $q->where('p.PersonName', 'like', '%'.$input['search'].'%')->orWhere('p.EmployeeCode', 'like', '%'.$input['search'].'%')->orWhere('p.ZKUserID', 'like', '%'.$input['search'].'%')))

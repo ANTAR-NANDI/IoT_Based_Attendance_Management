@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReportFilters;
 
 class TeacherClassLoadReportController extends RosterReportController
 {
@@ -14,7 +15,7 @@ class TeacherClassLoadReportController extends RosterReportController
         [$fromDate, $toDate, $teacherId, $subjectId] = $this->filters($request);
         $people = DB::table('tblRosterPerson')->where('Status', 1)->orderBy('PersonName')->get(['RosterPersonID', 'PersonName', 'RoleName']);
         $subjects = $teacherId ? $this->subjectsForTeacher($teacherId) : collect();
-        $rows = $this->reportRows($fromDate, $toDate, $teacherId, $subjectId);
+        $rows = $this->reportRows($fromDate, $toDate, $teacherId, $subjectId, ReportFilters::validate($request));
         $summary = $this->summary($rows);
         return view('roster.reports.teacher-class-load', compact('fromDate', 'toDate', 'teacherId', 'subjectId', 'subjects', 'people', 'rows', 'summary'));
     }
@@ -22,7 +23,7 @@ class TeacherClassLoadReportController extends RosterReportController
     public function exportPdf(Request $request)
     {
         [$fromDate, $toDate, $teacherId, $subjectId] = $this->filters($request);
-        $rows = $this->reportRows($fromDate, $toDate, $teacherId, $subjectId);
+        $rows = $this->reportRows($fromDate, $toDate, $teacherId, $subjectId, ReportFilters::validate($request));
         $summary = $this->summary($rows);
         $teacherName = $teacherId ? DB::table('tblRosterPerson')->where('RosterPersonID', $teacherId)->value('PersonName') : 'All teachers';
         $subject = $subjectId ? DB::table('tblSubject')->where('SubjectID', $subjectId)->first(['Code', 'SubjectName']) : null;
@@ -68,13 +69,13 @@ class TeacherClassLoadReportController extends RosterReportController
             ->get(['subject.SubjectID', 'subject.Code', 'subject.SubjectName', 'section.SubjectSectionName']);
     }
 
-    private function reportRows(string $fromDate, string $toDate, ?int $teacherId, ?int $subjectId)
+    private function reportRows(string $fromDate, string $toDate, ?int $teacherId, ?int $subjectId, array $filters = [])
     {
         $classes = $this->attendanceRows($fromDate, $toDate, function ($query) use ($teacherId, $subjectId) {
             $query->where('ra.AssignmentType', 'Class Duty')->whereNotNull('ra.SubjectID');
             if ($teacherId) $query->where('ra.RosterPersonID', $teacherId);
             if ($subjectId) $query->where('ra.SubjectID', $subjectId);
-        })->reject(fn ($row) => $row['Status'] === 'Holiday')->values();
+        }, $filters)->reject(fn ($row) => $row['Status'] === 'Holiday')->values();
 
         $sourceIds = $classes->pluck('RosterAssignmentID')->map(fn ($id) => (int) $id)->all();
         $makeupAssignments = $sourceIds ? DB::table('tblRosterAssignment')

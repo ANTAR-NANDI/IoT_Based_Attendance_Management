@@ -84,6 +84,7 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/campus-attendance/settings', [CampusAttendanceController::class, 'settings'])->name('campus-attendance.settings');
     Route::put('dashboard/campus-attendance/settings', [CampusAttendanceController::class, 'updateSettings'])->name('campus-attendance.settings.update');
     Route::get('dashboard/reports/campus-attendance', [CampusAttendanceController::class, 'report'])->name('campus-attendance.report');
+    Route::get('dashboard/reports/campus-attendance/pdf', [CampusAttendanceController::class, 'exportPdf'])->name('campus-attendance.report.pdf');
     Route::get('dashboard/reports/teacher-daily-attendance', [\App\Http\Controllers\TeacherDailyAttendanceController::class, 'index'])->name('reports.teacher-daily-attendance');
     Route::get('dashboard/reports/teacher-daily-attendance/pdf', [\App\Http\Controllers\TeacherDailyAttendanceController::class, 'exportPdf'])->name('reports.teacher-daily-attendance.pdf');
     Route::post('dashboard/reports/teacher-daily-attendance/{personId}/corrections', [\App\Http\Controllers\TeacherDailyAttendanceController::class, 'storeCorrection'])->name('reports.teacher-daily-attendance.corrections.store');
@@ -150,13 +151,17 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/reports/teacher-attendance', [RosterTeacherReportController::class, 'index'])->name('reports.teacher-attendance');
     Route::get('dashboard/reports/teacher-attendance/pdf', [RosterTeacherReportController::class, 'exportPdf'])->name('reports.teacher-attendance.pdf');
     Route::get('dashboard/reports/teacher-monthly', [TeacherMonthlyReportController::class, 'index'])->name('reports.teacher-monthly');
+    Route::get('dashboard/reports/teacher-monthly/pdf', [TeacherMonthlyReportController::class, 'exportPdf'])->name('reports.teacher-monthly.pdf');
     Route::get('dashboard/reports/employee-movement-attendance', [EmployeeMovementAttendanceController::class, 'index'])->name('reports.employee-movement-attendance');
+    Route::get('dashboard/reports/employee-movement-attendance/pdf', [EmployeeMovementAttendanceController::class, 'exportPdf'])->name('reports.employee-movement-attendance.pdf');
     Route::get('dashboard/reports/morning-yesterday-out', [\App\Http\Controllers\MorningYesterdayOutReportController::class, 'index'])->name('reports.morning-yesterday-out');
+    Route::get('dashboard/reports/morning-yesterday-out/pdf', [\App\Http\Controllers\MorningYesterdayOutReportController::class, 'exportPdf'])->name('reports.morning-yesterday-out.pdf');
     Route::get('dashboard/reports/first-last-punch', [\App\Http\Controllers\FirstLastPunchReportController::class, 'index'])->name('reports.first-last-punch');
     Route::get('dashboard/reports/first-last-punch/csv', [\App\Http\Controllers\FirstLastPunchReportController::class, 'export'])->name('reports.first-last-punch.csv');
     Route::get('dashboard/reports/first-last-punch/pdf', [\App\Http\Controllers\FirstLastPunchReportController::class, 'exportPdf'])->name('reports.first-last-punch.pdf');
     Route::get('dashboard/reports/makeup-classes', [\App\Http\Controllers\MakeupClassReportController::class, 'index'])->name('reports.makeup-classes');
     Route::get('dashboard/reports/makeup-classes/csv', [\App\Http\Controllers\MakeupClassReportController::class, 'export'])->name('reports.makeup-classes.csv');
+    Route::get('dashboard/reports/makeup-classes/pdf', [\App\Http\Controllers\MakeupClassReportController::class, 'exportPdf'])->name('reports.makeup-classes.pdf');
     Route::get('dashboard/reports/teacher-class-load', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'index'])->name('reports.teacher-class-load');
     Route::get('dashboard/reports/teacher-class-load/subjects', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'subjects'])->name('reports.teacher-class-load.subjects');
     Route::get('dashboard/reports/teacher-class-load/pdf', [\App\Http\Controllers\TeacherClassLoadReportController::class, 'exportPdf'])->name('reports.teacher-class-load.pdf');

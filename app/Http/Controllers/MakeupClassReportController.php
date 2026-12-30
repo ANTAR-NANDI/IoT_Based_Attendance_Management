@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class MakeupClassReportController extends MakeupClassController
 {
@@ -36,6 +37,12 @@ class MakeupClassReportController extends MakeupClassController
         }, 'makeup-class-report.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    public function exportPdf(Request $request)
+    {
+        $records = $this->reportQuery($request)->get();
+        return Pdf::loadView('reports.makeup-classes-pdf', compact('records'))->setPaper('a4', 'landscape')->download('makeup-class-report.pdf');
+    }
+
     private function reportQuery(Request $request)
     {
         $input = $request->validate([
@@ -43,11 +50,12 @@ class MakeupClassReportController extends MakeupClassController
             'to_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from_date'],
             'search' => ['nullable', 'string', 'max:100'],
             'RosterPersonID' => ['nullable', 'integer'], 'DepartmentID' => ['nullable', 'integer'],
+            'SubjectID' => ['nullable', 'integer', 'exists:tblSubject,SubjectID'], 'RosterLocationID' => ['nullable', 'integer', 'exists:tblRosterLocation,RosterLocationID'],
             'BatchID' => ['nullable', 'integer'], 'AcademicSectionID' => ['nullable', 'integer'],
             'SubjectGroupID' => ['nullable', 'integer'], 'status' => ['nullable', Rule::in(['Active', 'Hold', 'Cancelled'])],
         ]);
         $query = $this->query();
-        foreach (['RosterPersonID', 'DepartmentID', 'BatchID', 'AcademicSectionID', 'SubjectGroupID'] as $field) {
+        foreach (['RosterPersonID', 'DepartmentID', 'SubjectID', 'RosterLocationID', 'BatchID', 'AcademicSectionID', 'SubjectGroupID'] as $field) {
             if (!empty($input[$field])) $query->where('a.'.$field, $input[$field]);
         }
         if (!empty($input['from_date'])) $query->where('a.RosterDate', '>=', $input['from_date']);
