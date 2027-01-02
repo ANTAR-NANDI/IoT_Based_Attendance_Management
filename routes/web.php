@@ -140,6 +140,7 @@ Route::middleware('auth')->group(function () {
     Route::get('dashboard/roster/assignments/multiple/create', [RosterAssignmentController::class, 'createMultiple'])->name('roster.assignments.create-multiple');
     Route::post('dashboard/roster/assignments/multiple', [RosterAssignmentController::class, 'storeMultiple'])->name('roster.assignments.store-multiple');
     Route::get('dashboard/roster/assignments/import', [RoutineImportController::class, 'create'])->name('roster.assignments.import.create');
+    Route::get('dashboard/roster/assignments/import/conflicts/{token}', [RoutineImportController::class, 'conflicts'])->name('roster.assignments.import.conflicts');
     Route::post('dashboard/roster/assignments/import', [RoutineImportController::class, 'store'])->name('roster.assignments.import.store');
     Route::get('dashboard/roster/assignments/import/template', [RoutineImportController::class, 'template'])->name('roster.assignments.import.template');
     Route::get('dashboard/roster/security-rotation', [RosterRotationController::class, 'create'])->name('roster.rotation.create');

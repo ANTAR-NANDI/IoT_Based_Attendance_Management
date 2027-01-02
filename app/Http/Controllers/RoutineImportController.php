@@ -4,14 +4,43 @@ namespace App\Http\Controllers;
 
 use App\Support\DailyPunches;
 use App\Support\RoutineSlotGuard;
+use App\Support\RoutineConflictCollector;
+use App\Support\RoutineConflictException;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class RoutineImportController extends Controller
 {
+    private function rememberConflicts(Request $request, RoutineConflictException $exception): void
+    {
+        $user = $request->user();
+        if (!$request->hasSession() || !$user || !method_exists($user, 'getAuthIdentifier')) return;
+        try {
+            $token = Str::random(48);
+            if (Cache::store('file')->put('routine-import-conflicts:'.$token, ['user_id' => (string) $user->getAuthIdentifier(), 'items' => $exception->conflicts, 'total' => $exception->totalConflicts], now()->addMinutes(30))) {
+                $request->session()->flash('routine_conflict_token', $token);
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    public function conflicts(Request $request, string $token)
+    {
+        abort_unless(preg_match('/^[A-Za-z0-9]{48}$/', $token), 404);
+        $report = Cache::store('file')->get('routine-import-conflicts:'.$token);
+        abort_unless($report && (string) $request->user()->getAuthIdentifier() === $report['user_id'], 404);
+        $records = collect($report['items'])->flatMap(fn ($item) => [$item['candidate'], $item['other']]);
+        $teachers = DB::table('tblRosterPerson')->whereIn('RosterPersonID', $records->pluck('RosterPersonID')->filter()->unique()->all())->pluck('PersonName', 'RosterPersonID');
+        $subjects = DB::table('tblSubject')->whereIn('SubjectID', $records->pluck('SubjectID')->filter()->unique()->all())->pluck('Code', 'SubjectID');
+        $rooms = DB::table('tblRosterLocation')->whereIn('RosterLocationID', $records->pluck('RosterLocationID')->filter()->unique()->all())->pluck('LocationName', 'RosterLocationID');
+        $departments = DB::table('tblDepartment')->whereIn('DepartmentID', $records->pluck('DepartmentID')->filter()->unique()->all())->pluck('DepartmentName', 'DepartmentID');
+        return view('roster.assignments.import-conflicts', compact('report', 'teachers', 'subjects', 'rooms', 'departments'));
+    }
     public function create()
     {
         return view('roster.assignments.import', [
@@ -304,7 +333,12 @@ class RoutineImportController extends Controller
         }
         if (app(RoutineExcelUpdateController::class)->isWeeklyWorkbook($rows)) {
             $numberedRows = $this->readRows($request->file('routine_file')->getPathname(), $request->file('routine_file')->getClientOriginalExtension(), true);
-            return app(RoutineExcelUpdateController::class)->updateFromWeeklyWorkbook($request, $numberedRows, $input);
+            try {
+                return app(RoutineExcelUpdateController::class)->updateFromWeeklyWorkbook($request, $numberedRows, $input);
+            } catch (RoutineConflictException $exception) {
+                $this->rememberConflicts($request, $exception);
+                throw $exception;
+            }
         }
         try {
             $routines = $this->resolveRows($rows, (int) $input['DepartmentID'], $batch ? (int) $batch->BatchID : null, $input['StartDate'], $input['EndDate']);
@@ -327,20 +361,29 @@ class RoutineImportController extends Controller
             $matches = [];
             $seenAssignments = [];
             $planned = [];
+            $conflicts = new RoutineConflictCollector();
             foreach ($routines as $routine) {
                 foreach ($this->occurrences($input['StartDate'], $input['EndDate'], $routine['weekday']) as $date) {
+                    $candidate = [
+                        'RosterDate' => $date, 'RosterPersonID' => $routine['teacher']->RosterPersonID,
+                        'RosterLocationID' => $routine['room']->RosterLocationID, 'SubjectID' => $routine['subject']->SubjectID,
+                        'DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'],
+                        'AcademicSectionID' => $routine['section']?->AcademicSectionID, 'SubjectGroupID' => $routine['group']?->SubjectGroupID,
+                        'StartTime' => $routine['start'], 'EndTime' => $routine['end'], 'CrossesMidnight' => false,
+                        'AssignmentType' => 'Class Duty', 'Status' => 'Active', '_line' => $routine['line'],
+                    ];
                     $fingerprint = json_encode([$date, $routine['teacher']->RosterPersonID, $routine['subject']->SubjectID, $routine['room']->RosterLocationID, $input['DepartmentID'], $input['BatchID'], $routine['section']?->AcademicSectionID, $routine['group']?->SubjectGroupID, $routine['start'], $routine['end']]);
                     if (isset($seen[$fingerprint])) {
-                        throw \Illuminate\Validation\ValidationException::withMessages([
-                            'routine_file' => "Row {$routine['line']}: this teacher, subject, room and time are repeated for the same class on {$date}. No routines were imported.",
-                        ]);
+                        $conflicts->add($candidate, $seen[$fingerprint], ['Duplicate class in workbook'], "Row {$routine['line']}: this teacher, subject, room and time are repeated for the same class on {$date}. No routines were imported.");
+                        continue;
                     }
-                    $seen[$fingerprint] = true;
+                    $seen[$fingerprint] = $candidate;
                     $teacherSlot = json_encode([$date, $routine['teacher']->RosterPersonID, $routine['subject']->SubjectID, $routine['start'], $routine['end']]);
                     if (isset($seenTeacherSlots[$teacherSlot])) {
-                        throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$routine['line']}: this teacher and subject are repeated at the same time on {$date}. No routines were imported."]);
+                        $conflicts->add($candidate, $seenTeacherSlots[$teacherSlot], ['Same faculty', 'Repeated subject and time'], "Row {$routine['line']}: this teacher and subject are repeated at the same time on {$date}. No routines were imported.");
+                        continue;
                     }
-                    $seenTeacherSlots[$teacherSlot] = true;
+                    $seenTeacherSlots[$teacherSlot] = $candidate;
                     $candidates = DB::table('tblRosterAssignment')->where('RosterDate', $date)
                         ->where('RosterPersonID', $routine['teacher']->RosterPersonID)->where('SubjectID', $routine['subject']->SubjectID)
                         ->where('DepartmentID', $input['DepartmentID'])->where('BatchID', $input['BatchID'])
@@ -352,33 +395,31 @@ class RoutineImportController extends Controller
                     // be another class, so never move an existing row by guess.
                     $possible = $exact;
                     if ($possible->count() > 1) {
-                        throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$routine['line']}: multiple existing classes could match on {$date}. Resolve the ambiguity before importing. No routines were imported."]);
+                        foreach ($possible as $other) $conflicts->add($candidate, (array) $other, ['Multiple matching existing classes'], "Row {$routine['line']}: multiple existing classes could match on {$date}. Resolve the ambiguity before importing. No routines were imported.");
+                        continue;
                     }
                     $matchedId = $possible->first()?->RosterAssignmentID;
                     if ($matchedId && $possible->first()->CrossesMidnight) {
                         throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$routine['line']}: this existing overnight duty cannot be changed by the daytime routine import. No routines were imported."]);
                     }
                     if ($matchedId && isset($seenAssignments[$matchedId])) {
-                        throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$routine['line']}: multiple rows would update the same class on {$date}. No routines were imported."]);
+                        $conflicts->add($candidate, $seenAssignments[$matchedId], ['Multiple rows target the same assignment'], "Row {$routine['line']}: multiple rows would update the same class on {$date}. No routines were imported.");
+                        continue;
                     }
-                    if ($matchedId) $seenAssignments[$matchedId] = true;
                     // Preserve the existing duplicate protection across audiences and departments.
-                    if (DB::table('tblRosterAssignment')->where('RosterDate', $date)->where('RosterPersonID', $routine['teacher']->RosterPersonID)
+                    $audienceConflicts = DB::table('tblRosterAssignment')->where('RosterDate', $date)->where('RosterPersonID', $routine['teacher']->RosterPersonID)
                         ->where('SubjectID', $routine['subject']->SubjectID)->whereTime('StartTime', $routine['start'].':00')->whereTime('EndTime', $routine['end'].':00')
                         ->when($matchedId, fn ($q) => $q->where('RosterAssignmentID', '<>', $matchedId))
-                        ->where('AssignmentType', 'Class Duty')->where('Status', '<>', 'Cancelled')->exists()) {
-                        throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$routine['line']}: Time slot is locked on {$date}; a class at this time already exists with different department, batch, section or group. No routines were imported."]);
+                        ->where('AssignmentType', 'Class Duty')->where('Status', '<>', 'Cancelled')->get();
+                    if ($audienceConflicts->isNotEmpty()) {
+                        foreach ($audienceConflicts as $other) $conflicts->add($candidate, (array) $other, ['Same faculty', 'Different department or student audience'], "Row {$routine['line']}: Time slot is locked on {$date}; a class at this time already exists with different department, batch, section or group. No routines were imported.");
+                        continue;
                     }
+                    if ($matchedId) $seenAssignments[$matchedId] = $candidate;
                     $matches[$fingerprint] = $matchedId;
-                    $planned[] = [
-                        'RosterDate' => $date, 'RosterPersonID' => $routine['teacher']->RosterPersonID,
-                        'RosterLocationID' => $routine['room']->RosterLocationID, 'SubjectID' => $routine['subject']->SubjectID,
-                        'DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'],
-                        'AcademicSectionID' => $routine['section']?->AcademicSectionID, 'SubjectGroupID' => $routine['group']?->SubjectGroupID,
-                        'StartTime' => $routine['start'], 'EndTime' => $routine['end'], 'CrossesMidnight' => false,
-                        'AssignmentType' => 'Class Duty', 'Status' => $possible->first()?->Status ?? 'Active',
-                        '_line' => $routine['line'],
-                    ];
+                    $candidate['Status'] = $possible->first()?->Status ?? 'Active';
+                    $candidate['RosterAssignmentID'] = $matchedId;
+                    $planned[] = $candidate;
                 }
             }
             // Compare the final planned state with unchanged bookings. Excluding
@@ -397,10 +438,9 @@ class RoutineImportController extends Controller
                     $otherRows = $otherRows->concat($existingByDate->get($key, collect()))
                         ->concat($plannedByDate->get($key, collect())->filter(fn ($other) => $other !== $candidate));
                 }
-                if (RoutineSlotGuard::conflicts($candidate, $otherRows)) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['routine_file' => "Row {$candidate['_line']}: Time slot is locked on {$candidate['RosterDate']}. The teacher or room is already booked; only two teachers may share an identical class. No routines were imported."]);
-                }
+                foreach (RoutineSlotGuard::conflictDetails($candidate, $otherRows) as $detail) $conflicts->add($candidate, $detail['other'], $detail['reasons'], "Row {$candidate['_line']}: Time slot is locked on {$candidate['RosterDate']}. The teacher or room is already booked; only two teachers may share an identical class. No routines were imported.");
             }
+            $conflicts->throwIfAny();
             if (!empty($input['BatchID']) && !empty($input['SessionID']) && !empty($input['SemesterID'])) DB::table('tblBatchAcademicSetup')->updateOrInsert(
                 ['DepartmentID' => $input['DepartmentID'], 'BatchID' => $input['BatchID'], 'SessionID' => $input['SessionID'], 'SemesterID' => $input['SemesterID']],
                 ['updated_at' => now(), 'created_at' => now()]
@@ -442,6 +482,9 @@ class RoutineImportController extends Controller
             }
             return ['added' => $added, 'unchanged' => $unchanged];
         });
+        } catch (RoutineConflictException $exception) {
+            if (!$throwErrors) $this->rememberConflicts($request, $exception);
+            throw $exception;
         } catch (QueryException $exception) {
             if ($throwErrors) throw $exception;
             report($exception);

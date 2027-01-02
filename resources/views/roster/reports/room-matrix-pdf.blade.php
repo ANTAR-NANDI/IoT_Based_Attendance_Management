@@ -49,9 +49,7 @@
                                 <strong>{{ $row['PersonName'] }}</strong><br>
                                 <span class="small">{{ $row['SubjectName'] ? $row['SubjectCode'].' - '.$row['SubjectName'] : $row['AssignmentType'] }}</span><br>
                                 <span class="small">{{ $row['SubjectSection'] ? 'Section: '.$row['SubjectSection'] : '' }}{{ $row['AcademicDepartmentName'] ? ' · '.$row['AcademicDepartmentName'] : '' }}<br>{{ $row['BatchName'] ? $row['BatchName'].($row['AcademicSession'] ? ', '.$row['AcademicSession'] : '').($row['AcademicSemester'] ? ', Sem '.$row['AcademicSemester'] : '') : '' }}</span><br>
-                                @if($row['Status'] !== 'Present')<div class="status">{{ $row['Status'] }}{{ (float) $row['ShortMinutes'] >= 5 ? ' · '.number_format((float) $row['ShortMinutes'], 2).' min short' : '' }}</div>@endif
-                                <span class="small">In: {{ $row['CheckIn'] ?? '-' }} · Out: {{ $row['CheckOut'] ?? ($row['CheckIn'] ? 'No exit punch recorded' : '-') }}</span>
-                                <br><span class="small">Late By: {{ ($row['LateByMinutes'] ?? null) !== null ? number_format((float) $row['LateByMinutes'], 2).' min' : 'N/A' }} · Early Out: {{ ($row['EarlyByMinutes'] ?? null) !== null ? number_format((float) $row['EarlyByMinutes'], 2).' min' : 'N/A' }}</span>
+                                @include('roster.reports.room-attendance-status', ['row' => $row, 'statusClass' => 'status'])
                                 @if($row['Status'] === 'Proxy' && $row['ActualPerson'])<br><span class="small">Proxy: {{ $row['ActualPerson'] }}</span>@endif
                             </div>
                             @endforeach

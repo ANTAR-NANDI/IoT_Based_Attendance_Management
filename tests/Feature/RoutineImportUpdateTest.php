@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\RoutineImportController;
+use App\Support\RoutineConflictException;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -233,6 +236,47 @@ class RoutineImportUpdateTest extends TestCase
         DB::table('tblSubject')->insert(['SubjectID' => 2, 'Code' => 'CSE102', 'SubjectSectionID' => 1, 'SubjectType' => 'Lab']);
         try { $this->import("Monday,09:30,10:30,CSE102,A,T2,101,1\n"); $this->fail('Expected locked slot'); }
         catch (ValidationException $e) { $this->assertStringContainsString('Time slot is locked', $e->getMessage()); }
+        $this->assertSame(1, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_import_collects_conflicts_across_dates_and_workbook_rows_without_saving(): void
+    {
+        $this->oldAssignment();
+        $this->oldAssignment(['RosterDate'=>'2026-12-28']);
+        DB::table('tblSubject')->insert(['SubjectID'=>2, 'Code'=>'CSE102', 'SubjectSectionID'=>1, 'SubjectType'=>'Lab']);
+        try {
+            $this->import("Monday,09:15,09:45,CSE102,A,T2,101,1\nMonday,09:30,10:30,CSE102,A,T3,101,1\n", true, '2026-12-21', '2026-12-28');
+            $this->fail('Expected conflicts');
+        } catch (RoutineConflictException $e) {
+            $this->assertGreaterThanOrEqual(8, $e->totalConflicts);
+            $this->assertSame(['2026-12-21', '2026-12-28'], collect($e->conflicts)->pluck('candidate.RosterDate')->unique()->sort()->values()->all());
+            $this->assertContains(2, array_column(array_column($e->conflicts, 'candidate'), '_line'));
+            $this->assertContains(3, array_column(array_column($e->conflicts, 'candidate'), '_line'));
+            $this->assertTrue(collect($e->conflicts)->contains(fn ($item) => in_array('Same room', $item['reasons'], true) && !empty($item['other']['RosterAssignmentID'])));
+            $this->assertTrue(collect($e->conflicts)->contains(fn ($item) => !empty($item['other']['_line'])));
+        }
+        $this->assertSame(2, DB::table('tblRosterAssignment')->count());
+    }
+
+    public function test_standard_import_flashes_a_private_conflict_report_token(): void
+    {
+        $this->oldAssignment();
+        DB::table('tblSubject')->insert(['SubjectID'=>2, 'Code'=>'CSE102', 'SubjectSectionID'=>1, 'SubjectType'=>'Lab']);
+        $cache = Cache::store('array');
+        Cache::shouldReceive('store')->with('file')->andReturn($cache);
+        $file = UploadedFile::fake()->createWithContent('routine.csv', "Day,In Time,Out Time,Subject Code,Subject Section,Teacher Code,Room Number,Room ID\nMonday,09:15,09:45,CSE102,A,T2,101,1\n");
+        $request = Request::create('/', 'POST', ['DepartmentID'=>1, 'StartDate'=>'2026-12-21', 'EndDate'=>'2026-12-21'], [], ['routine_file'=>$file]);
+        $actor = new User(['name'=>'Admin', 'role'=>'superadmin']); $actor->id = 11;
+        $request->setUserResolver(fn () => $actor);
+        $request->setLaravelSession($this->app['session.store']);
+        try { app(RoutineImportController::class)->store($request); $this->fail('Expected conflict'); }
+        catch (RoutineConflictException $e) {
+            $token = $request->session()->get('routine_conflict_token');
+            $this->assertNotEmpty($token);
+            $report = $cache->get('routine-import-conflicts:'.$token);
+            $this->assertSame('11', $report['user_id']);
+            $this->assertSame($e->totalConflicts, $report['total']);
+        }
         $this->assertSame(1, DB::table('tblRosterAssignment')->count());
     }
 

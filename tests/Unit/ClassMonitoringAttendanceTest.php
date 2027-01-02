@@ -58,6 +58,9 @@ class ClassMonitoringAttendanceTest extends TestCase
         $earlyResult = $controller->statusAt($assignment, $early, $grace);
         $this->assertEquals(0, $earlyResult['LateByMinutes']);
         $this->assertEquals(14.5, $earlyResult['EarlyByMinutes']);
+        $this->assertEquals(4.5, $earlyResult['EarlyOutMinutes']);
+        $latePunch = collect([1 => collect([(object) ['EmployeeID' => 101, 'PunchTime' => '2026-11-26 09:11:00']])]);
+        $this->assertSame('Absent', $controller->statusAt($assignment, $latePunch, $grace)['Status']);
         $assignment->AssignmentType = 'General Duty';
         $this->assertSame('No Punch-out', $controller->statusAt($assignment, $entryOnly, $grace)['Status']);
     }

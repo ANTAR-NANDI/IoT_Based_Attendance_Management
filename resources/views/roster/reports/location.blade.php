@@ -73,14 +73,10 @@
                                             <div class="mt-1 text-sm font-medium">{{ $row['SubjectName'] ? $row['SubjectCode'].' - '.$row['SubjectName'] : $row['AssignmentType'] }}</div>
                                             <div class="text-xs">{{ $row['SubjectSection'] ? 'Section: '.$row['SubjectSection'] : '' }}{{ $row['AcademicDepartmentName'] ? ' · '.$row['AcademicDepartmentName'] : '' }}</div>
                                             <div class="text-xs">{{ $row['BatchName'] ? $row['BatchName'].($row['AcademicSession'] ? ', '.$row['AcademicSession'] : '').($row['AcademicSemester'] ? ', Sem '.$row['AcademicSemester'] : '') : '' }}</div>
-                                            <div class="mt-3 border-t border-slate-700/30 pt-2 text-sm"><strong>{{ $row['Status'] }}</strong>{{ (float) $row['ShortMinutes'] >= 5 ? ' · '.number_format((float) $row['ShortMinutes'], 2).' min short' : '' }}</div>
-                                            <div class="text-xs">In: {{ $row['CheckIn'] ?? '-' }} · Out: {{ $row['CheckOut'] ?? ($row['CheckIn'] ? 'No exit punch recorded' : '-') }}</div>
+                                            @include('roster.reports.room-attendance-status', ['row' => $row, 'statusClass' => 'mt-3 border-t border-slate-700/30 pt-2 text-sm'])
                                             @if($row['Status'] === 'Holiday')<div class="mt-1 text-xs font-semibold text-violet-900">{{ $row['HolidayName'] }}</div>@endif
                                             @if($row['Status'] === 'Proxy' && $row['ActualPerson'])
                                                 <div class="mt-1 text-xs font-semibold text-amber-900">Proxy: {{ $row['ActualPerson'] }}</div>
-                                            @endif
-                                            @if((float) ($row['LateMinutes'] ?? 0) >= 5 || $row['EarlyOutMinutes'] !== null)
-                                                <div class="mt-1 text-xs text-red-800">{{ (float) ($row['LateMinutes'] ?? 0) >= 5 ? 'Late '.number_format((float) $row['LateMinutes'], 2).' min' : '' }}{{ (float) ($row['LateMinutes'] ?? 0) >= 5 && $row['EarlyOutMinutes'] !== null ? ' · ' : '' }}{{ $row['EarlyOutMinutes'] !== null ? ('Early out '.(($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)) < 60 ? ($row['EarlyOutSeconds'] ?? round((float) $row['EarlyOutMinutes'] * 60)).' sec' : number_format((float) $row['EarlyOutMinutes'], 2).' min')) : '' }}</div>
                                             @endif
                                         </div>
                                         @endforeach

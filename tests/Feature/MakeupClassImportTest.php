@@ -157,19 +157,35 @@ class MakeupClassImportTest extends TestCase
         $this->assertSame('Rescheduled Class', \App\Support\ClassTypeLabel::forAssignment('Rescheduled Class'));
     }
 
-    public function test_roster_pdf_exports_punch_deviations_without_present_status_line(): void
+    public function test_room_report_and_pdf_show_grace_adjusted_status_without_punch_times(): void
     {
-        $row = ['RosterDate' => '2026-11-30', 'PersonName' => 'Teacher One', 'RoleName' => 'Faculty', 'SubjectName' => 'Programming', 'SubjectCode' => 'CSE101', 'SubjectSection' => '', 'AcademicDepartmentName' => 'CSE', 'BatchName' => null, 'AcademicSession' => null, 'AcademicSemester' => null, 'ActualPerson' => 'Teacher One', 'LocationName' => 'Room 1', 'Start' => '09:00 AM', 'End' => '10:00 AM', 'CheckIn' => '09:05 AM', 'CheckOut' => '09:45 AM', 'Status' => 'Present', 'LateByMinutes' => 5, 'EarlyByMinutes' => 15, 'ShortMinutes' => 20, 'AssignmentType' => 'Class Duty'];
-        $matrix = collect([['Date' => '2026-11-30', 'Start' => '09:00 AM', 'End' => '10:00 AM', 'rooms' => [1 => [$row]]]]);
-        $html = view('roster.reports.room-matrix-pdf', ['matrix' => $matrix, 'selectedLocations' => collect([(object) ['RosterLocationID' => 1, 'LocationName' => 'Room 1']]), 'title' => 'Room attendance', 'subtitle' => 'Period'])->render();
-        $this->assertStringContainsString('Late By: 5.00 min', $html);
-        $this->assertStringContainsString('Early Out: 15.00 min', $html);
-        $this->assertStringNotContainsString('<div class="status">Present', $html);
-        $row['CheckOut'] = null; $row['EarlyByMinutes'] = null;
-        $matrix[0] = ['Date' => '2026-11-30', 'Start' => '09:00 AM', 'End' => '10:00 AM', 'rooms' => [1 => [$row]]];
-        $html = view('roster.reports.room-matrix-pdf', ['matrix' => $matrix, 'selectedLocations' => collect([(object) ['RosterLocationID' => 1, 'LocationName' => 'Room 1']]), 'title' => 'Room attendance', 'subtitle' => 'Period'])->render();
-        $this->assertStringContainsString('Early Out: N/A', $html);
-        $this->assertStringContainsString('No exit punch recorded', $html);
+        $this->actingAs($this->actor(['report.view' => true, 'report.export' => true]));
+        $row = ['RosterDate' => '2026-11-30', 'PersonName' => 'Teacher One', 'RoleName' => 'Faculty', 'SubjectName' => 'Programming', 'SubjectCode' => 'CSE101', 'SubjectSection' => '', 'AcademicDepartmentName' => 'CSE', 'BatchName' => null, 'AcademicSession' => null, 'AcademicSemester' => null, 'ActualPerson' => 'Teacher One', 'LocationName' => 'Room 1', 'Start' => '09:00 AM', 'End' => '10:00 AM', 'CheckIn' => '09:05 AM', 'CheckOut' => '09:45 AM', 'Status' => 'Present', 'LateMinutes' => null, 'EarlyOutMinutes' => 4.5, 'LateByMinutes' => 5, 'EarlyByMinutes' => 14.5, 'ShortMinutes' => 20, 'AssignmentType' => 'Class Duty'];
+        $location = (object) ['RosterLocationID' => 1, 'LocationName' => 'Room 1', 'Status' => 1];
+        foreach ([['Present', 4.5], ['Present', null], ['Absent', null]] as [$status, $early]) {
+            $row['Status'] = $status;
+            $row['EarlyOutMinutes'] = $early;
+            $matrix = collect([['Date' => '2026-11-30', 'Start' => '09:00 AM', 'End' => '10:00 AM', 'rooms' => [1 => [$row]]]]);
+            $data = ['matrix' => $matrix, 'selectedLocations' => collect([$location]), 'locations' => collect([$location]), 'locationIds' => collect([1]), 'fromDate' => '2026-11-30', 'toDate' => '2026-11-30', 'title' => 'Room attendance', 'subtitle' => 'Period', 'errors' => new \Illuminate\Support\ViewErrorBag()];
+            foreach (['roster.reports.location', 'roster.reports.room-matrix-pdf'] as $view) {
+                $html = view($view, $data)->render();
+                $this->assertStringNotContainsString('In: 09:05', $html);
+                $this->assertStringNotContainsString('Out: 09:45', $html);
+                $this->assertStringNotContainsString('min short', $html);
+                if ($early !== null) {
+                    $this->assertStringContainsString('<strong>Present</strong>', $html);
+                    $this->assertStringNotContainsString('Late By:', $html);
+                    $this->assertStringContainsString('Early Out: 4.50 min', $html);
+                } else {
+                    $this->assertStringContainsString('<strong>'.$status.'</strong>', $html);
+                    $this->assertStringNotContainsString('Late By:', $html);
+                }
+            }
+        }
+        $row['Status'] = 'Present';
+        $row['LateMinutes'] = 2.5;
+        $html = view('roster.reports.room-attendance-status', ['row' => $row])->render();
+        $this->assertStringContainsString('Late By: 2.50 min', $html);
     }
 
     public function test_roster_form_allows_no_employee_and_shows_pdf_export(): void

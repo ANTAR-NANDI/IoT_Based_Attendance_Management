@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
@@ -240,8 +241,33 @@ class RoutineExcelUpdateTest extends TestCase
         catch (ValidationException $e) {
             $this->assertStringContainsString('Excel Row 10 (Assignment ID 2)', $e->getMessage());
             $this->assertStringContainsString('Conflicting routine #1', $e->getMessage());
+            $this->assertInstanceOf(\App\Support\RoutineConflictException::class, $e);
+            $this->assertSame(10, $e->conflicts[0]['candidate']['_line']);
+            $this->assertEquals(2, $e->conflicts[0]['candidate']['RosterAssignmentID']);
+            $this->assertEquals(1, $e->conflicts[0]['other']['RosterAssignmentID']);
         }
         $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>2, 'StartTime'=>'10:00:00']);
+    }
+
+    public function test_conflict_details_button_uses_a_private_expiring_report(): void
+    {
+        $rows = $this->workbook(['to_date'=>'2027-01-10', 'export_format'=>'weekly']);
+        $rows[1][1] = '10:30'; $rows[1][2] = '11:30';
+        $cache = Cache::store('array');
+        Cache::shouldReceive('store')->with('file')->andReturn($cache);
+        $path = tempnam(sys_get_temp_dir(), 'conflict-http-');
+        try {
+            (new \ReflectionMethod(RoutineExcelUpdateController::class, 'writeWorkbook'))->invoke(app(RoutineExcelUpdateController::class), $path, $rows);
+            $file = new UploadedFile($path, 'routine.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+            $this->actingAs($this->admin)->from(route('roster.assignments.import.create'))->post(route('roster.assignments.import.store'), [
+                'DepartmentID'=>1, 'StartDate'=>'2026-12-27', 'EndDate'=>'2027-01-10', 'routine_file'=>$file,
+            ])->assertRedirect()->assertSessionHasErrors('routine_file')->assertSessionHas('routine_conflict_token');
+            $token = session('routine_conflict_token');
+            $this->get(route('roster.assignments.import.conflicts', $token))->assertOk()->assertSee('Routine import: conflict details')->assertSee('Same room')->assertSee('CSE101')->assertSee('Room 1');
+            $other = new User(['name'=>'Other', 'role'=>'superadmin']); $other->id = 2;
+            $this->actingAs($other)->get(route('roster.assignments.import.conflicts', $token))->assertNotFound();
+            $this->assertDatabaseHas('tblRosterAssignment', ['RosterAssignmentID'=>1, 'StartTime'=>'09:00:00']);
+        } finally { if (is_file($path)) unlink($path); }
     }
 
     public function test_weekly_update_requires_edit_permission(): void

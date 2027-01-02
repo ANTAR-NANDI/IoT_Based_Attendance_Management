@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Support\RoutineSlotGuard;
+use App\Support\RoutineConflictCollector;
+use App\Support\RoutineConflictException;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -188,6 +190,18 @@ class RoutineExcelUpdateController extends Controller
             if ($request->hasSession()) $updateRequest->setLaravelSession($request->session());
             try {
                 $response = $this->upload($updateRequest);
+            } catch (RoutineConflictException $e) {
+                $message = preg_replace_callback('/\bRow (\d+):/', function ($match) use ($sourceRows) {
+                    $source = $sourceRows[(int) $match[1]] ?? null;
+                    return $source ? 'Excel Row '.$source['line'].' (Assignment ID '.$source['id'].'):' : $match[0];
+                }, $e->getMessage());
+                $details = $e->conflicts;
+                foreach ($details as &$detail) foreach (['candidate', 'other'] as $side) {
+                    $line = $detail[$side]['_line'] ?? null;
+                    if ($line && isset($sourceRows[$line])) $detail[$side]['_line'] = $sourceRows[$line]['line'];
+                }
+                unset($detail);
+                throw RoutineConflictException::make($message, $details, $e->totalConflicts);
             } catch (ValidationException $e) {
                 $messages = $e->errors(); $remapped = false;
                 foreach ($messages as &$errors) foreach ($errors as &$message) {
@@ -285,6 +299,7 @@ class RoutineExcelUpdateController extends Controller
                 if (!hash_equals($this->snapshot($r, $item['cells'], $legacy), $item['snapshot'])) throw ValidationException::withMessages(['routine_file' => "Row {$item['line']}: the routine changed since download or a protected column was edited. Download a fresh workbook; nothing was updated."]);
                 if ($r->CrossesMidnight) throw ValidationException::withMessages(['routine_file' => "Row {$item['line']}: overnight classes are not supported by this update. Nothing was updated."]);
                 $plan = (array) $r; $plan['RosterDate'] = $item['date']; $plan['StartTime'] = $item['start']; $plan['EndTime'] = $item['end'];
+                $plan['_line'] = $item['line'];
                 $plan['_changed'] = $r->RosterDate !== $item['date'] || substr($r->StartTime, 0, 5) !== $item['start'] || substr($r->EndTime, 0, 5) !== $item['end'];
                 $plans[] = $plan;
                 if ($plan['_changed']) $changed[] = $plan;
@@ -294,17 +309,21 @@ class RoutineExcelUpdateController extends Controller
             $existing = DB::table('tblRosterAssignment')->where('Status', 'Active')->whereBetween('RosterDate', [Carbon::parse($dates->first())->subDay()->toDateString(), Carbon::parse($dates->last())->addDay()->toDateString()])->where(function ($q) use ($teacherIds, $roomIds) { $q->whereIn('RosterPersonID', $teacherIds); if ($roomIds) $q->orWhereIn('RosterLocationID', $roomIds); })->whereNotIn('RosterAssignmentID', array_merge($ids, $deleteIds))->lockForUpdate()->get()->groupBy('RosterDate');
             $planned = collect($plans)->groupBy('RosterDate');
             $people = DB::table('tblRosterPerson')->whereIn('RosterPersonID', $teacherIds)->get(['RosterPersonID', 'SourceTeacherID'])->keyBy('RosterPersonID');
+            $conflicts = new RoutineConflictCollector();
             foreach ($replacing ? $plans : $changed as $plan) {
                 $others = collect(); $day = Carbon::parse($plan['RosterDate']);
                 foreach ([-1, 0, 1] as $offset) { $date = $day->copy()->addDays($offset)->toDateString(); $others = $others->concat($existing->get($date, collect()))->concat($planned->get($date, collect())->filter(fn ($o) => $o['RosterAssignmentID'] != $plan['RosterAssignmentID'])); }
-                if (RoutineSlotGuard::conflicts($plan, $others)) {
-                    $conflict = $others->first(fn ($other) => RoutineSlotGuard::conflicts($plan, [$other]));
-                    $other = $conflict ? (array) $conflict : null;
-                    $detail = $other ? ' Conflicting routine #'.($other['RosterAssignmentID'] ?? '?').' on '.$other['RosterDate'].' ('.$other['StartTime'].'–'.$other['EndTime'].').' : ' More than two teachers would share this class.';
-                    throw ValidationException::withMessages(['routine_file' => "Row {$input[$plan['RosterAssignmentID']]['line']}: routine #{$plan['RosterAssignmentID']} conflicts on {$plan['RosterDate']}.{$detail} Nothing was updated."]);
+                foreach (RoutineSlotGuard::conflictDetails($plan, $others) as $entry) {
+                    $other = $entry['other'];
+                    $detail = ' Conflicting routine #'.($other['RosterAssignmentID'] ?? '?').' on '.$other['RosterDate'].' ('.$other['StartTime'].'–'.$other['EndTime'].').';
+                    $conflicts->add($plan, $other, $entry['reasons'], "Row {$input[$plan['RosterAssignmentID']]['line']}: routine #{$plan['RosterAssignmentID']} conflicts on {$plan['RosterDate']}.{$detail} Nothing was updated.");
                 }
-                if ($this->legacyConflict($plan, $people[$plan['RosterPersonID']]->SourceTeacherID ?? null)) throw ValidationException::withMessages(['routine_file' => "Row {$input[$plan['RosterAssignmentID']]['line']}: routine #{$plan['RosterAssignmentID']} conflicts with the teacher's existing legacy routine on {$plan['RosterDate']}. Nothing was updated."]);
+                foreach ($this->legacyConflictRows($plan, $people[$plan['RosterPersonID']]->SourceTeacherID ?? null) as $legacyRow) {
+                    $other = ['_legacy'=>true, 'RosterDate'=>$plan['RosterDate'], 'RosterPersonID'=>$plan['RosterPersonID'], 'StartTime'=>$legacyRow->StartTime, 'EndTime'=>$legacyRow->EndTime];
+                    $conflicts->add($plan, $other, ['Same faculty', 'Legacy routine'], "Row {$input[$plan['RosterAssignmentID']]['line']}: routine #{$plan['RosterAssignmentID']} conflicts with the teacher's existing legacy routine on {$plan['RosterDate']}. Nothing was updated.");
+                }
             }
+            $conflicts->throwIfAny();
             if ($deleteIds) DB::table('tblRosterAssignment')->whereIn('RosterAssignmentID', $deleteIds)->delete();
             $audit = [];
             foreach ($changed as $p) {
@@ -450,10 +469,10 @@ class RoutineExcelUpdateController extends Controller
         try { $date = Carbon::createFromFormat('!Y-m-d', $value); return $date && $date->format('Y-m-d') === $value ? $value : null; } catch (\Throwable $e) { return null; }
     }
 
-    private function legacyConflict(array $row, $sourceTeacherId): bool
+    private function legacyConflictRows(array $row, $sourceTeacherId)
     {
-        if (!$sourceTeacherId || $row['Status'] !== 'Active') return false;
-        return DB::table('tblRoutine')->where('TeacherID', $sourceTeacherId)->where('Status', 1)->where('DayName', Carbon::parse($row['RosterDate'])->format('l'))->where(function ($q) use ($row) { $q->where(fn ($s) => $s->where('SemesterStartDate', '<=', $row['RosterDate'])->where('SemesterEndDate', '>=', $row['RosterDate']))->orWhere(fn ($s) => $s->whereNull('SemesterStartDate')->whereDate('RoutineDate', $row['RosterDate'])); })->where('StartTime', '<', $row['EndTime'])->where('EndTime', '>', $row['StartTime'])->exists();
+        if (!$sourceTeacherId || $row['Status'] !== 'Active') return collect();
+        return DB::table('tblRoutine')->where('TeacherID', $sourceTeacherId)->where('Status', 1)->where('DayName', Carbon::parse($row['RosterDate'])->format('l'))->where(function ($q) use ($row) { $q->where(fn ($s) => $s->where('SemesterStartDate', '<=', $row['RosterDate'])->where('SemesterEndDate', '>=', $row['RosterDate']))->orWhere(fn ($s) => $s->whereNull('SemesterStartDate')->whereDate('RoutineDate', $row['RosterDate'])); })->where('StartTime', '<', $row['EndTime'])->where('EndTime', '>', $row['StartTime'])->get(['StartTime', 'EndTime']);
     }
 
     private function writeWorkbook(string $path, array $rows): void
